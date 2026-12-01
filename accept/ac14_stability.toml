@@ -1,0 +1,29 @@
+id = "ac14"
+name = "防作弊与不稳定隔离"
+requirement_ids = ["FR-58", "FR-60"]
+tags = ["acceptance", "stability"]
+unstable = true
+
+# Self-referential: the runner stamps `LOOM_ACCEPT_DEPTH` on every child shell,
+# so when this case runs *inside* a suite run it reports "嵌套用例" instead of
+# recursing into another 10x audit (which would re-discover the whole suite and
+# fork it again — that is how the original process storm happened). Standing up
+# `accept run` directly the audit runs for real, and its output must mention
+# the 稳定性 audit.
+#
+# The assert accepts both outcomes because the *guard* is the behaviour under
+# test (FR-58 anti-cheat: a nested run must never repeat the full suite):
+#   - direct run  → real 10x audit  → output contains "稳定性"
+#   - nested run  → guard           → output contains "嵌套用例"
+#
+# `--cases` must point at the *file*, not `.`: `.` resolves to the repository
+# root (Cargo.toml is not a case), while `accept/` inside the clean-room
+# workdir may not exist. A file path stays valid in both locations.
+[[steps]]
+kind = "run"
+command = "if [ -n \"${LOOM_ACCEPT_DEPTH:-}\" ]; then echo \"嵌套用例：外层已覆盖，跳过内层审计\"; else \"$LOOM_REPO/target/debug/loom\" accept run --cases \"$LOOM_REPO/accept/ac14_stability.toml\" --repeat 10 2>&1; fi"
+timeout_s = 1800
+
+[[asserts]]
+kind = "any_contains"
+value = ["稳定性", "嵌套用例"]

@@ -1,0 +1,27 @@
+id = "trust_remote_off"
+name = "远端默认禁用（默认零出网）"
+requirement_ids = ["FR-49", "NFR-09"]
+tags = ["trust", "security"]
+
+# FR-49 / NFR-09: remote actions are off by default. The permission view must
+# state that the remote is disabled, with an empty domain allowlist.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" trust show 2>&1"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "远端：禁用"
+
+[[asserts]]
+kind = "contains"
+value = "域名白名单 0"
+
+[[asserts]]
+kind = "contains"
+value = "保护分支默认拒绝"

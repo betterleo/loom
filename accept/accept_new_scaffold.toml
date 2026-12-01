@@ -1,0 +1,29 @@
+id = "accept_new_scaffold"
+name = "accept new：脚手架用例生成 + 需求声明"
+requirement_ids = ["FR-54"]
+tags = ["acceptance"]
+
+# FR-54: adding a case is a file, not code. `accept new` must scaffold a
+# valid TOML with the declared requirement, a runnable step and an assertion.
+# The scaffold is written to an absolute path inside the isolated workdir so
+# the case's `cat` reads the workdir copy, never the real `accept/` suite.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" accept new probe_case --require FR-54 --dir \"$PWD/accept\" 2>&1 && cat \"$PWD/accept/probe_case.toml\" 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "probe_case"
+
+[[asserts]]
+kind = "contains"
+value = "FR-54"
+
+[[asserts]]
+kind = "contains"
+value = "kind = \"run\""

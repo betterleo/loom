@@ -1,0 +1,37 @@
+id = "cfg_layer_explain"
+name = "配置层级：生效来源可查询"
+requirement_ids = ["FR-64"]
+tags = ["config"]
+
+# FR-64: the effective source of a key must be queryable. For keys that are
+# not set in any layer, the answer must explicitly say so (来源：default) —
+# it is explainable, never guessed. The four keys below are all at their
+# defaults in the clean workdir, so every one must resolve to `default`, and
+# none may leak from a global/repo/cli layer.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" config explain remote.enabled && \"$LOOM_REPO/target/debug/loom\" config explain remote.domains && \"$LOOM_REPO/target/debug/loom\" config explain memory.scope && \"$LOOM_REPO/target/debug/loom\" config explain trust 2>&1"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# Each key is unconfigured, so each of the four answers must carry the
+# default-source marker (four keys → the marker appears for each).
+[[asserts]]
+kind = "contains"
+value = "没有显式配置"
+
+[[asserts]]
+kind = "contains"
+value = "来源：default"
+
+# None of the four may be attributed to an explicit layer.
+[[asserts]]
+kind = "reject_contains"
+value = [
+    "来源：global",
+    "来源：repo",
+    "来源：cli",
+]

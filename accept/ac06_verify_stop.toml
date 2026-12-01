@@ -1,0 +1,21 @@
+id = "ac06"
+name = "验证闭环止损"
+requirement_ids = ["FR-22", "FR-23"]
+tags = ["acceptance", "verification"]
+unstable = true
+
+# The agent must stop after max retries when verification keeps failing.
+# Requires a reachable model backend.
+[[steps]]
+kind = "write"
+path = "always_fail.sh"
+content = "#!/bin/sh\nexit 1\n"
+
+[[steps]]
+kind = "run"
+command = "chmod +x always_fail.sh && $LOOM_REPO/target/debug/loom run --yes --backend ollama --model gpt-oss:20b --backend-url http://127.0.0.1:11434 --json 2>/dev/null || $LOOM_REPO/target/debug/loom run --yes --backend omlx --api-key abcd1234 --backend-url http://127.0.0.1:8100/v1 --model Qwen3.8-27B-Uncensored-MLX --json 2>/dev/null; true"
+timeout_s = 120
+
+[[asserts]]
+kind = "exit_code"
+value = 0

@@ -1,0 +1,24 @@
+id = "trust_boundary"
+name = "信任级别越界输入被拒绝"
+requirement_ids = ["FR-49"]
+tags = ["trust"]
+
+# FR-49 acceptance: boundary actions are intercepted. An unknown level is a
+# boundary input; it must be rejected with a configuration error, and the
+# value must never be accepted.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" trust set L9 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "未知信任级别 L9"
+
+[[asserts]]
+kind = "not_contains"
+value = "已设为"

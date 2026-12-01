@@ -1,0 +1,25 @@
+[package]
+name = "loom-accept"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Loom acceptance engine: declarative cases, isolated runs, signed evidence"
+
+[dependencies]
+loom-core = { workspace = true }
+loom-exec = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex.workspace = true
+tracing = { workspace = true }
+ed25519-dalek = { workspace = true }
+rand_core = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

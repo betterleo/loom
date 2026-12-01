@@ -1,0 +1,4 @@
+/target
+/.loom/
+# 运行时数据不提交；若 CI 需要验签，把公钥提出来或改用 LOOM_ACCEPT_KEY
+!/accept/

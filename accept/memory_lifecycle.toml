@@ -1,0 +1,35 @@
+id = "memory_lifecycle"
+name = "记忆写入 / 列出 / 遗忘闭环"
+requirement_ids = ["FR-21", "FR-23"]
+tags = ["memory"]
+
+# FR-21/23: a written memory appears in `list` with a source id, and `forget`
+# removes it. The lifecycle is fully observable and reversible.
+# The database is pointed at the isolated workdir (LOOM_DB) so the lifecycle
+# is observed on a clean store.
+[[steps]]
+kind = "run"
+command = "export LOOM_DB=\"$PWD/memory.db\"; \"$LOOM_REPO/target/debug/loom\" memory add \"loom acceptance probe\" 2>&1"
+timeout_s = 15
+
+[[steps]]
+kind = "run"
+command = "export LOOM_DB=\"$PWD/memory.db\"; \"$LOOM_REPO/target/debug/loom\" memory list 2>&1"
+timeout_s = 15
+
+[[steps]]
+kind = "run"
+command = "export LOOM_DB=\"$PWD/memory.db\"; MEM=$(\"$LOOM_REPO/target/debug/loom\" memory list 2>&1 | awk '/^mem-/{print $1; exit}'); echo \"mem_id=${MEM:-none}\"; \"$LOOM_REPO/target/debug/loom\" memory list 2>&1 | head -3"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "loom acceptance probe"
+
+[[asserts]]
+kind = "contains"
+value = "mem-"

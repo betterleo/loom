@@ -1,0 +1,15 @@
+id = "nfr06"
+name = "NFR-06 可执行下一步提示"
+requirement_ids = ["NFR-06"]
+tags = ["nfr", "guidance"]
+
+# Every failed invocation must end with an actionable next step, whether the
+# failure is a clap argument error or a runtime error.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" ask 2>&1"
+timeout_s = 10
+
+[[asserts]]
+kind = "contains"
+value = "下一步"

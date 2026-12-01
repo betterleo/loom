@@ -1,0 +1,23 @@
+id = "doctor_missing_dir"
+name = "环境诊断：缺失目录 → 明确问题 + 退出码 1"
+requirement_ids = ["FR-63"]
+tags = ["doctor"]
+
+# FR-63: a missing runtime directory is a *reportable* problem with a concrete
+# path, and it must change the exit code to 1 (not silently pass).
+[[steps]]
+kind = "run"
+command = "rm -rf .loom/accept && \"$LOOM_REPO/target/debug/loom\" --repo \"$PWD\" doctor --offline 2>&1; echo rc=$?"
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "rc=1"
+
+[[asserts]]
+kind = "contains"
+value = "验收目录缺失"

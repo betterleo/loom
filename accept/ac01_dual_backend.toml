@@ -1,0 +1,14 @@
+id = "ac01"
+name = "双后端一致性"
+requirement_ids = ["FR-02", "FR-03"]
+tags = ["acceptance", "backend"]
+
+# Verifies that the CLI recognizes both backend names in its help output.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" --help 2>&1 | grep -q 'backend' && \"$LOOM_REPO/target/debug/loom\" ask --help 2>&1 | grep -q 'backend'"
+timeout_s = 10
+
+[[asserts]]
+kind = "exit_code"
+value = 0

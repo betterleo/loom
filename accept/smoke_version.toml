@@ -1,0 +1,18 @@
+id = "smoke_version"
+name = "版本号输出（-V）"
+requirement_ids = ["FR-11"]
+tags = ["smoke"]
+
+# -V must print exactly the version and exit 0 (deterministic, no model).
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" -V 2>&1"
+timeout_s = 5
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "equals"
+value = "loom 0.1.0"

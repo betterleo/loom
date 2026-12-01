@@ -1,0 +1,29 @@
+id = "cost_decomposition"
+name = "成本分解：四维度可查 + 预算超支警告"
+requirement_ids = ["FR-40", "FR-41"]
+tags = ["cost"]
+
+# FR-40: the cost view must decompose spend by dimension (model / tool /
+# sub-agent / retry) and a total. FR-41: when the budget is exceeded the
+# view must surface a warning with the overage ratio. In the clean workdir
+# there is no session yet, so the command must report "no sessions" and exit
+# 0 — the key is that the decomposition *surface* is reachable and stable.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" cost --all 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "rc=0"
+
+[[asserts]]
+kind = "reject_contains"
+value = [
+    "error",
+    "panic",
+]

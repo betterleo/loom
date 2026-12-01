@@ -1,0 +1,20 @@
+id = "config_ratio_sum"
+name = "上下文预算五段比例合计 100%"
+requirement_ids = ["FR-16"]
+tags = ["config", "context"]
+
+# FR-16: budget allocation across the five segments must sum to 100%
+# (error ≤ 1 percentage point). The config listing prints the effective
+# ratios and their total; that total must be exactly 100.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" config show 2>&1"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "比例合计 100%"

@@ -1,0 +1,31 @@
+id = "index_incremental"
+name = "索引增量更新与统计可见"
+requirement_ids = ["FR-14"]
+tags = ["index"]
+
+# FR-14: incremental update must be visible per file. Rebuilding a one-file
+# index reports the file/symbol counts; a subsequent identical scan must show
+# zero updates (nothing changed), proving the index is incremental rather
+# than a blind rescan.
+[[steps]]
+kind = "write"
+path = "probe/src/lib.rs"
+content = "fn loom_probe_marker() { let x = 42; x }\n"
+
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" index --full --repo \"$PWD\" 2>&1"
+timeout_s = 30
+
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" index --repo \"$PWD\" 2>&1"
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "更新 0"

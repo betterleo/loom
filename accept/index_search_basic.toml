@@ -1,0 +1,31 @@
+id = "index_search_basic"
+name = "索引建立与符号检索命中 / 未命中"
+requirement_ids = ["FR-14", "FR-15", "FR-19"]
+tags = ["index", "search"]
+
+# FR-14/15/19: build an index over a tiny tree, then retrieve. A known symbol
+# must hit; an unknown one must produce an explicit "no hit", not an error.
+# Vector rerank is off (deterministic + fast). The probe token is distinctive
+# and the hit/miss verdicts are echoed last so they survive the evidence
+# tail-truncation. The clean workdir itself is the repository ("$PWD").
+[[steps]]
+kind = "write"
+path = "probe/src/lib.rs"
+content = "fn loom_probe_marker_zx7() { let x = 42; x }\n"
+
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" index --full --repo \"$PWD\" >/dev/null 2>&1 && if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" loom_probe_marker_zx7 2>&1 | grep -q loom_probe_marker_zx7; then echo HIT_FOUND; else echo HIT_MISSING; fi; if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" no_such_symbol_qq9 2>&1 | grep -q \"没有命中\"; then echo MISS_REPORTED; else echo MISS_UNREPORTED; fi"
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "HIT_FOUND"
+
+[[asserts]]
+kind = "contains"
+value = "MISS_REPORTED"

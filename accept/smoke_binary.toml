@@ -1,0 +1,34 @@
+id = "smoke_binary"
+name = "CLI 二进制基本功能"
+requirement_ids = ["FR-01"]
+tags = ["smoke"]
+
+# The binary must exist, print help, and list all expected subcommands.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" --help 2>&1"
+timeout_s = 5
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "ask"
+
+[[asserts]]
+kind = "contains"
+value = "plan"
+
+[[asserts]]
+kind = "contains"
+value = "run"
+
+[[asserts]]
+kind = "contains"
+value = "accept"
+
+[[asserts]]
+kind = "contains"
+value = "doctor"

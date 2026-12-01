@@ -1,0 +1,16 @@
+id = "ac09"
+name = "两级中断与恢复"
+requirement_ids = ["FR-28", "FR-29"]
+tags = ["acceptance", "recovery"]
+unstable = true
+
+# Requires a reachable model backend. The test sends SIGINT after 3 seconds;
+# the process must exit with code 2 (interrupted) or 0/1 if it finished first.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" ask '写一篇 500 字的关于 Rust 所有权机制的文章' --backend ollama --model gpt-oss:20b --backend-url http://127.0.0.1:11434 --json 2>/dev/null & pid=$!; sleep 3; kill -INT $pid 2>/dev/null; wait $pid 2>/dev/null; ec=$?; [ $ec -eq 2 ] || [ $ec -eq 0 ] || [ $ec -eq 1 ]"
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0

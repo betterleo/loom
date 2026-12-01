@@ -1,0 +1,28 @@
+id = "cfg_reposhow_defaults"
+name = "配置默认值：隐私键默认关闭"
+requirement_ids = ["FR-64"]
+tags = ["config"]
+
+# FR-64 requires the privacy keys (remote.enabled, remote.allowlist, memory
+# scope) to default to the OFF state. The full listing must show remote
+# disabled, zero allowlist entries, and a budget that exists.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" config show 2>&1"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "remote.enabled               false"
+
+[[asserts]]
+kind = "contains"
+value = "cost.budget"
+
+[[asserts]]
+kind = "contains"
+value = "limits.command_timeout_s     120"

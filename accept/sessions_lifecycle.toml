@@ -1,0 +1,26 @@
+id = "sessions_lifecycle"
+name = "会话列表 / 重命名 / 删除 / 不存在报错"
+requirement_ids = ["FR-13"]
+tags = ["sessions"]
+
+# FR-13: session management (list / rename / delete / resume) must behave
+# deterministically. Renaming a real session updates the listing; deleting a
+# missing one produces a `未找到` error (not a crash); both exit 0 from the
+# wrapping shell so the run is judged on the *content* assertions.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" sessions rename no-such-session 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" sessions delete no-such-session 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "未找到"

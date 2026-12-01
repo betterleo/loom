@@ -1,0 +1,161 @@
+# Loom CLI
+
+本地模型驱动的编程智能体。先计划、再执行、可撤销；默认零出网；验收结论必须来自真实执行。
+
+实现依据：`Loom-CLI-需求规格说明书 V1.1`（LOOM-SRS-001）。12 个功能组、68 条功能需求、10 条非功能需求、14 个验收用例（AC-01~AC-14）。
+
+## 架构
+
+Cargo workspace，8 个 crate，依赖方向单向：
+
+```
+loom-core      纯逻辑：计划/步骤/信任/成本/事件/验收数据模型、配置四级解析
+loom-store     SQLite 持久层：会话、事件、检查点、事务、内存；SQLite 事务 = 原子性
+loom-backend   模型后端：ollama / openai-compat（oMLX）；能力画像探测 + 缓存
+loom-context   上下文工程：符号/引用/语义索引（FTS5 + 向量），上下文窗口分配
+loom-exec      执行内核：工具、审批、事务、git 检查点、验证、中断恢复
+loom-agent     智能体：计划-执行循环、子智能体、上下文溢出处理
+loom-accept    验收引擎：声明式用例、干净环境自验收、签名报告、需求追溯闸门
+loom-cli       入口：clap 子命令、渲染、确认门、退出码
+```
+
+退出码是契约（FR-11）：`0` 成功、`1` 失败、`2` 中断、`3` 预算超支、`4` 权限拒绝。
+stdout 只承载可解析输出，提示词与确认一律走 stderr。
+
+## 快速开始
+
+```sh
+cargo build                                  # 产物在 target/debug/loom
+./target/debug/loom doctor                   # 环境自检（git、目录、后端、索引、比例）
+./target/debug/loom doctor --fix             # 自动修复目录与未提交事务
+
+# 提问（本地模型，不出网）
+./target/debug/loom ask "这个项目的错误处理是怎么组织的？"
+
+# 任务：先出计划，确认后执行
+./target/debug/loom run --task "给所有 #[derive] 补上 serde 特性" -y
+
+# 会话管理
+./target/debug/loom sessions list
+./target/debug/loom sessions show <id> --events
+
+# 索引与检索
+./target/debug/loom index
+./target/debug/loom search "LoomError" --no-vector
+
+# 验收（见下文）
+./target/debug/loom accept self --threshold 0.70
+```
+
+后端与模型均可用命令行 / 环境变量 / 仓库配置 / 全局配置四级覆盖（FR-64）：
+
+```sh
+# oMLX（OpenAI 兼容）
+./target/debug/loom ask --backend omlx \
+    --backend-url http://127.0.0.1:8100/v1 --api-key <key> \
+    --model Qwen3.8-27B-Uncensored-MLX "你好"
+
+# Ollama
+./target/debug/loom ask --backend ollama --backend-url http://127.0.0.1:11434 \
+    --model gpt-oss:20b "你好"
+```
+
+## 配置
+
+四级，后者覆盖前者；每个键的生效来源可用 `loom config explain <key>` 查询（FR-64）：
+
+| 层 | 位置 |
+|---|---|
+| 全局 | `~/.loom/config.toml` |
+| 仓库 | `<repo>/.loom/config.toml` |
+| 环境变量 | `LOOM_MODEL`、`LOOM_BACKEND`、`LOOM_BACKEND_URL`、`LOOM_API_KEY`、`LOOM_TRUST`、`LOOM_BUDGET`、`LOOM_MEMORY_*`、`LOOM_REMOTE_*`、`LOOM_EMBED_*` |
+| 命令行 | `--model`、`--backend`、`--backend-url`、`--api-key`、`--trust`、`--budget`、`--num-ctx` 等 |
+
+`accept` 用例里可引用的环境变量：`$LOOM_REPO`、`$LOOM_CASE`、`$LOOM_RUN`，以及用例步骤自定义的 `env`。
+
+## 验收
+
+声明式用例（TOML）+ 干净环境自验收 + 签名报告 + 需求追溯闸门：
+
+```sh
+./target/debug/loom accept new ac15           # 生成模板
+./target/debug/loom accept run                # 跑 accept/ 全部用例
+./target/debug/loom accept self               # 干净 HOME/TMPDIR + 独立 workdir 自验收
+./target/debug/loom accept verify <run-id>    # 用 .loom/accept/key 复核报告签名
+./target/debug/loom accept report latest      # 查看最近一次
+```
+
+- 用例目录默认 `accept/`（仓库根）；`--cases` 可指目录或单个文件。
+- 防作弊（FR-59）：`accept self` 在 fresh `HOME`/`TMPDIR`/`XDG_*` 与独立 workdir 中运行，
+  可选从 `git ls-files` 的 HEAD 跟踪文件播种（非容器隔离，取舍见下文）。
+- 防不稳定（FR-58）：`--repeat 10` 做稳定性审计；结果不一致的会话标记 `Unstable`，
+  移出主集、不计入覆盖率。
+- 签名（FR-60）：报告用 `.loom/accept/key`（0600，含 secret/public/key_id）签名；
+  CI 可用 `LOOM_ACCEPT_KEY`（64 位 hex 私钥）覆盖。校验只用可信密钥，不用报告内嵌公钥。
+- 追溯闸门（FR-57）：覆盖率 = 有*通过*用例覆盖的需求 ÷ 本期交付分母。
+  分母 = SRS 全量 78 项 − 延期项（登记于 `crates/loom-accept/src/tracked.rs`，
+  每项带可核查理由）。只有 Pass 的用例计入；失败与跳过错过闸门时会被单列。
+- 默认阈值 0.70；发布闸门被阻断时退出码 1，报告列出未覆盖清单。
+
+## 信任与预算
+
+`trust` 分 L0~L4（只读 → 补丁 → 受控 → 自动提交 → 可推送），每级对应一个
+`{读, 写, 执行, 提交, 推送, 网络}` 决策表，文件写盘带路径白名单（`trust --rules`）。
+预算用 CU（成本单元）计量，`--budget` 设上限，超支退出码 3。
+
+## 本仓库的约定
+
+- `accept/`：验收用例（提交）。点前缀或 `#` 前缀文件名视为停用。
+- 进程数上限（NFR-10）：沙箱命令全程限流，**同时运行的 `sh -c` 进程组 ≤ 10 个**
+  （`sandbox.rs` 的 `MAX_CONCURRENT_COMMANDS` 信号量），超限的步骤排队等待而不是
+  继续 fork——这是验收用例进程风暴（ac14 `--repeat 10` 自引用）的兜底防线。
+- `.loom/`：运行时数据（不提交，见 `.gitignore`）。`accept/key` 例外——若 CI 需要
+  验签而不用环境变量，可提交公钥部分；secret 建议留在 CI 变量里。
+- `crates/`：8 个 crate，见上。
+
+## 已知取舍（对照 SRS）
+
+| 项 | 取舍 | 原因 |
+|---|---|---|
+| FR-59 干净环境 | fresh HOME/TMPDIR/XDG + 独立 workdir，**非容器/OS 级隔离** | 单机可移植；容器化是独立增强项，会显著抬高 NFR-04 的部署成本 |
+| FR-60 签名 | 仓库内 `accept/key` + `LOOM_ACCEPT_KEY` 覆盖 | 无外部 KMS 依赖；内嵌公钥仅展示，校验用本地可信密钥 |
+| FR-63 自检 | 已覆盖后端连通/模型能力/索引/磁盘/事务/比例；**版本一致性项未实现** | 登记为延期（`tracked.rs`），后续补 |
+| NFR-05 密钥 | 经环境变量注入后端配置（不进上下文） | "不落盘明文"的负向断言随审计用例补上后销账 |
+| NFR-07 可维护性 | 模块注释与追溯登记已就位 | 文档一致性的机器检查后续补（`tracked.rs`） |
+| NFR-08 扩展性 | 扩展点未实现 | 随 FR-65/66/67 一起顺延 |
+| NFR-09 本地优先 | remote 域名/仓库/分支白名单通道已实现 | 内置工具网络副作用的审计项未落地 |
+| NFR-10 可撤销 | git 检查点撤销已实现 | 非 git 目录的撤销语义未定义（当前拒绝写入，可 `--allow-non-git` 放宽） |
+| FR-65/66/67 扩展 | 未实现 | M3 范围为信任/审计/追溯；SRS 3.12 节 P1/P2 顺延（`tracked.rs`）。FR-65 外部工具、FR-66 技能按需注入、FR-67 挂点 |
+| FR-64 env 层 | 覆盖 `LOOM_MODEL/BACKEND/URL/API_KEY/TRUST/MEMORY_*/REMOTE_*/EMBED_*`；`cost.budget` 的 env 注入未做 | CLI 层与配置文件层完整；env 层按高频键覆盖 |
+| 非 git 目录 | 拒绝写步骤（可撤销无保证），`--allow-non-git` 显式放宽 | 可撤销优先于自动化 |
+| 需求覆盖 36% vs 70% 闸门 | 28 条确定性用例覆盖 28/69（36.2%）；闸门按 SRS 阈值**阻断发布** | 模型内部行为（FR-05/06/07、FR-17/18、FR-25–31、FR-32–37、FR-38/39、FR-43–48、FR-61/62）需 mock 后端 harness 才能确定性验证，不在一次 `accept self` 内；其余为延期项（`tracked.rs`） |
+
+延期清单的单一事实来源：`crates/loom-accept/src/tracked.rs`（每项 = 需求号 + 理由）。
+
+## 实测指标（M5 Max，debug 构建）
+
+| 指标（NFR） | 实测 | 要求 |
+|---|---|---|
+| NFR-01 冷启动 | 17 ms | ≤ 200 ms |
+| NFR-01 索引 | 10,000 文件（79 MB）13.4 s | ≤ 60 s |
+| NFR-01 检索 | 纯 FTS 5 ms；含向量重排 ~800 ms（嵌入推理主导） | P95 ≤ 300 ms（纯 FTS 达标） |
+| NFR-10 进程数 | 限流 10（信号量）；`accept self` 全程 0 子进程残留 | ≤ 10 活跃沙箱进程 |
+| 自验收 | 28 条用例全过，~42 s，0 子进程残留、0 假回归 | 可复现、签名可验证 |
+| 需求覆盖 | 28/69（36.2%），阈值 70%（闸门阻断发布） | ≥ 70%（FR-57 反向追踪） |
+
+含向量重排的检索时延受嵌入模型推理速度主导，是 FR-68 双通道（独立嵌入端点/进程）
+要解决的问题；当前默认 `--no-vector` 走 FTS 达标，向量通道作加速项。
+
+## 测试
+
+```sh
+cargo test --workspace    # 8 个 crate 全量单测（当前 266 条全绿）
+```
+
+两级覆盖，口径不同：
+
+- **单测**（`cargo test`）：核心逻辑的分支覆盖，目标整体 ≥ 70%、核心路径
+  （计划/执行/验收）≥ 90%。当前 266 条全绿。
+- **需求级**（`accept self`）：SRS 78 项里实际被通过用例覆盖的比例，
+  以签名报告为准（机器可复核，非手写声明）。当前 28/69（36.2%），闸门按
+  SRS 70% 阈值阻断发布——缺口是模型内部行为需 mock 后端 harness，见上表取舍。

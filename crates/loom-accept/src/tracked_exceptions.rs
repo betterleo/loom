@@ -1,0 +1,30 @@
+//! 与 `tracked.rs` 互为校验的只读视图。
+//!
+//! `tracked.rs` 的 `DEFERRED` 是单一事实来源（闸门分母由它决定）。本文件
+//! 提供两类只读列表，供文档/报告/后续工具引用：
+//! - `NOT_IMPLEMENTED`：`DEFERRED` 中"功能未实现"的子集；
+//! - `PARTIAL`：`DEFERRED` 中"功能部分实现"的子集（FR-63 自检、NFR-05 密钥）。
+//!
+//! 销账规则同 `tracked.rs`：落地并有用例覆盖后从 `DEFERRED` 移除，
+//! 并同步从本文件对应列表移除。两处由测试强约束一致性。
+#![allow(dead_code)]
+
+pub static NOT_IMPLEMENTED: &[&str] = &["FR-65", "FR-66", "FR-67", "NFR-08"];
+
+pub static PARTIAL: &[&str] = &["FR-63", "NFR-05", "NFR-07", "NFR-09", "NFR-10"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracked::DEFERRED;
+
+    #[test]
+    fn mirrors_deferred() {
+        let d: Vec<&str> = DEFERRED.iter().map(|(id, _)| *id).collect();
+        let listed: Vec<&str> = NOT_IMPLEMENTED.iter().copied().chain(PARTIAL.iter().copied()).collect();
+        assert_eq!(d.len(), listed.len(), "与 DEFERRED 数量不一致");
+        for id in &d {
+            assert!(listed.contains(id), "{id} 在 DEFERRED 但未在本文件登记");
+        }
+    }
+}

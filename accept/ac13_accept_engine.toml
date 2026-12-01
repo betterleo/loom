@@ -1,0 +1,32 @@
+id = "ac13"
+name = "验收引擎与自证"
+requirement_ids = ["FR-54", "FR-55", "FR-56"]
+tags = ["acceptance", "acceptance-engine"]
+
+# The acceptance engine must be present and discover the case files.
+# We don't run `accept self` here (that would recurse); instead we verify
+# the `accept run` subcommand is wired and the cases directory is found.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" accept --help 2>&1"
+timeout_s = 10
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "run"
+
+[[asserts]]
+kind = "contains"
+value = "self"
+
+[[asserts]]
+kind = "contains"
+value = "verify"
+
+[[asserts]]
+kind = "contains"
+value = "coverage"

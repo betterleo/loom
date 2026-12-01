@@ -1,0 +1,36 @@
+id = "trust_levels_table"
+name = "信任级别 L0~L4 动作矩阵"
+requirement_ids = ["FR-49"]
+tags = ["trust"]
+
+# FR-49: five defined levels, no undefined gaps. Each `trust show` prints the
+# per-level action matrix; stepping through L0..L4 must succeed and the level
+# name must round-trip.
+[[steps]]
+kind = "run"
+command = "for L in L0 L1 L2 L3 L4; do \"$LOOM_REPO/target/debug/loom\" -y trust set $L >/dev/null || exit 9; \"$LOOM_REPO/target/debug/loom\" trust show 2>&1 | head -1 || exit 9; done"
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "信任级别 L0"
+
+[[asserts]]
+kind = "contains"
+value = "信任级别 L1"
+
+[[asserts]]
+kind = "contains"
+value = "信任级别 L2"
+
+[[asserts]]
+kind = "contains"
+value = "信任级别 L3"
+
+[[asserts]]
+kind = "contains"
+value = "信任级别 L4"

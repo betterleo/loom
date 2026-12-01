@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+authors = ["Loom"]
+
+[workspace.dependencies]
+loom-core = { path = "crates/loom-core" }
+loom-store = { path = "crates/loom-store" }
+loom-backend = { path = "crates/loom-backend" }
+loom-context = { path = "crates/loom-context" }
+loom-exec = { path = "crates/loom-exec" }
+loom-agent = { path = "crates/loom-agent" }
+loom-accept = { path = "crates/loom-accept" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+tokio = { version = "1", features = ["full", "sync"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
+futures-util = "0.3"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+sha2 = "0.10"
+hex = "0.4"
+uuid = { version = "1", features = ["v4", "serde"] }
+globset = "0.4"
+ignore = "0.4"
+similar = "2"
+notify = "6"
+ed25519-dalek = { version = "2", features = ["rand_core", "serde"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+dirs = "5"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "abort"

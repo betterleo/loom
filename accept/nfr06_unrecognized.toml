@@ -1,0 +1,24 @@
+id = "nfr06_unrecognized"
+name = "CLI 参数错误退出码 2 + 下一步"
+requirement_ids = ["FR-11", "NFR-06"]
+tags = ["usability"]
+
+# FR-11 / NFR-06: argument errors exit 2 (clap) and must still leave a
+# concrete next step behind. We capture the rc of the failing invocation and
+# assert both the exit-code semantics and the guidance text.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" frobnicate 2>&1; echo rc=$?"
+timeout_s = 10
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "unrecognized subcommand"
+
+[[asserts]]
+kind = "contains"
+value = "rc=2"

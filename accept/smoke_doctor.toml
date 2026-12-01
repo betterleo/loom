@@ -1,0 +1,19 @@
+id = "smoke_doctor"
+name = "doctor 自检"
+requirement_ids = ["FR-01", "FR-08"]
+tags = ["smoke", "doctor"]
+
+# Doctor must run and produce a structured report. Exit code 0 (all clear)
+# or 1 (problems found) are both valid; 2+ would indicate a crash.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" doctor 2>&1; ec=$?; [ $ec -le 1 ]"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "仓库"

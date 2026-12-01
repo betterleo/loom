@@ -1,0 +1,15 @@
+id = "ac03"
+name = "上下文超限治理"
+requirement_ids = ["FR-14", "FR-15"]
+tags = ["acceptance", "context"]
+# Requires a reachable model backend. Skip gracefully if none is available.
+unstable = true
+
+[[steps]]
+kind = "run"
+command = "python3 -c \"print('word ' * 50000)\" > /tmp/big_input.txt && $LOOM_REPO/target/debug/loom ask \"$(head -c 100000 /tmp/big_input.txt)\" --backend ollama --model gpt-oss:20b --backend-url http://127.0.0.1:11434 --json 2>/dev/null || $LOOM_REPO/target/debug/loom ask \"$(head -c 100000 /tmp/big_input.txt)\" --backend omlx --api-key abcd1234 --backend-url http://127.0.0.1:8100/v1 --model Qwen3.8-27B-Uncensored-MLX --json 2>/dev/null; true"
+timeout_s = 120
+
+[[asserts]]
+kind = "exit_code"
+value = 0

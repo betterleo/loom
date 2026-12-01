@@ -1,0 +1,26 @@
+id = "memory_forget"
+name = "记忆遗忘后条目消失（独立库）"
+requirement_ids = ["FR-23"]
+tags = ["memory"]
+
+# FR-23: forget removes the entry and the list is empty again. The database is
+# pointed at the isolated workdir (LOOM_DB) so the case starts from a clean
+# store — a later `memory add` in another case cannot leak into this one. The
+# added entry's id is captured and forgotten; the subsequent list must be
+# empty.
+[[steps]]
+kind = "run"
+command = "export LOOM_DB=\"$PWD/memory.db\"; ID=$(\"$LOOM_REPO/target/debug/loom\" memory add \"probe to forget\" 2>&1 | awk '{print $NF}'); \"$LOOM_REPO/target/debug/loom\" memory forget \"$ID\" 2>&1 && \"$LOOM_REPO/target/debug/loom\" memory list 2>&1"
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "已删除记忆"
+
+[[asserts]]
+kind = "contains"
+value = "没有记忆"

@@ -1,0 +1,34 @@
+id = "doctor_offline"
+name = "环境诊断（离线）：修复后全通过"
+requirement_ids = ["FR-63", "NFR-05"]
+tags = ["doctor", "security"]
+
+# FR-63: doctor must be able to reach a fully-green state once the runtime is
+# in order, and must report a *concrete, fixable* problem otherwise. NFR-05:
+# `--offline` runs the whole check with zero backend contact. The clean
+# workdir starts empty and is not a git repository, so the case makes it a git
+# repo, seeds a source file, builds the index (the one condition `--fix`
+# alone does not satisfy), then asserts the full offline run reports
+# "全部通过".
+[[steps]]
+kind = "run"
+command = "git init -q 2>/dev/null || true"
+timeout_s = 10
+
+[[steps]]
+kind = "write"
+path = "probe/src/lib.rs"
+content = "fn loom_doctor_probe() {}\n"
+
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" --repo \"$PWD\" doctor --offline --fix >/dev/null 2>&1; \"$LOOM_REPO/target/debug/loom\" --repo \"$PWD\" index >/dev/null 2>&1; if \"$LOOM_REPO/target/debug/loom\" --repo \"$PWD\" doctor --offline >/dev/null 2>&1; then echo DOCTOR_ALL_PASS; else echo DOCTOR_HAS_ISSUES; fi"
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "DOCTOR_ALL_PASS"

@@ -1,0 +1,24 @@
+id = "nfr06_bad_backend"
+name = "错误信息包含下一步建议（未知后端）"
+requirement_ids = ["NFR-06"]
+tags = ["usability"]
+
+# NFR-06: every error must include a next-step suggestion. An unknown backend
+# is a configuration error; the output must carry a concrete `下一步` line,
+# and must not swallow the error into a silent success.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" --backend bogus ask hi 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "未知后端 bogus"
+
+[[asserts]]
+kind = "contains"
+value = "下一步"

@@ -1,0 +1,24 @@
+id = "search_empty_index"
+name = "空索引检索：明确提示先建索引"
+requirement_ids = ["FR-15", "FR-14"]
+tags = ["search", "index"]
+
+# FR-15/14: searching an empty (unbuilt) index must produce an *explicit*
+# "run `loom index` first" guidance, not a crash or a silent zero-hit. This
+# is the entry condition for the retrieval path.
+[[steps]]
+kind = "run"
+command = "\"$LOOM_REPO/target/debug/loom\" --repo \"$PWD\" search --no-vector some_symbol 2>&1; echo rc=$?"
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "索引为空"
+
+[[asserts]]
+kind = "contains"
+value = "loom index"

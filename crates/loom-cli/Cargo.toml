@@ -1,0 +1,42 @@
+[package]
+name = "loom-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Loom command line: local-model coding agent with plans, checkpoints and signed acceptance"
+
+[features]
+default = []
+# Opt into the Candle built-in embedding channel (FR-68, channel B).
+builtin-embed = ["loom-backend/builtin-embed"]
+
+[[bin]]
+name = "loom"
+path = "src/main.rs"
+
+[dependencies]
+loom-core = { workspace = true }
+loom-store = { workspace = true }
+loom-backend = { workspace = true }
+loom-context = { workspace = true }
+loom-exec = { workspace = true }
+loom-agent = { workspace = true }
+loom-accept = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+async-trait = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+chrono = { workspace = true }
+dirs = { workspace = true }
+ignore = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

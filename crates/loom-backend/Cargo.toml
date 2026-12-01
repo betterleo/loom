@@ -1,0 +1,40 @@
+[package]
+name = "loom-backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Loom inference backends: Ollama, OpenAI-compatible, capability probe, routing"
+
+[features]
+default = []
+# FR-68 second channel. Off by default: it pulls in a full inference runtime
+# and requires a downloaded model directory. Falls back when absent.
+builtin-embed = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers"]
+
+[dependencies]
+loom-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+async-stream = "0.3"
+chrono = { workspace = true }
+tracing = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+dirs = { workspace = true }
+uuid = { workspace = true }
+
+candle-core = { version = "0.8", optional = true }
+candle-nn = { version = "0.8", optional = true }
+candle-transformers = { version = "0.8", optional = true }
+tokenizers = { version = "0.20", default-features = false, features = ["onig"], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+anyhow = { workspace = true }
