@@ -147,6 +147,19 @@ fn status_str(s: EnvelopeStatus) -> &'static str {
 mod tests {
     use super::*;
 
+    fn standard() -> Envelope {
+        Envelope {
+            status: EnvelopeStatus::Ok,
+            summary: "结论就绪".into(),
+            findings: vec![],
+            files_changed: vec![],
+            artifacts: vec![],
+            open_questions: vec![],
+            confidence: 0.9,
+            cost: EnvelopeCost::default(),
+        }
+    }
+
     #[test]
     fn rejects_unknown_fields() {
         let json = r#"{"status":"ok","summary":"x","extra":"nope"}"#;
@@ -183,5 +196,55 @@ mod tests {
         let mut e = Envelope::blocked("x");
         e.confidence = 1.5;
         assert!(e.validate(&est).is_err());
+    }
+
+    /// FR-34: the envelope is self-describing and round-trips losslessly, so
+    /// the parent can budget for a child result before it arrives.
+    #[test]
+    fn round_trips_through_json() {
+        let e = standard();
+        let json = serde_json::to_string(&e).unwrap();
+        let back: Envelope = serde_json::from_str(&json).unwrap();
+        assert_eq!(e, back);
+    }
+
+    /// FR-35: the 80% budget wrap-up yields a partial envelope that carries the
+    /// open question — never a bare "ok".
+    #[test]
+    fn partial_carries_open_questions_and_survives_json() {
+        let e = Envelope::partial(
+            "检索预算已用 80%，先给出当前结论",
+            vec!["尚未覆盖 net/ 子目录".into()],
+        );
+        let json = serde_json::to_string(&e).unwrap();
+        let back: Envelope = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.status, EnvelopeStatus::Partial);
+        assert!(back.open_questions.iter().any(|q| q.contains("net/")));
+    }
+
+    /// FR-35: a blocked envelope must say *why*, so the parent can decide.
+    #[test]
+    fn blocked_keeps_its_reason_through_json() {
+        let e = Envelope::blocked("需要批准写文件操作");
+        let json = serde_json::to_string(&e).unwrap();
+        let back: Envelope = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.status, EnvelopeStatus::Blocked);
+        assert!(back.summary.contains("批准"));
+    }
+
+    /// FR-34: the 1500-token cap is part of the contract, with a value near the
+    /// boundary on each side.
+    #[test]
+    fn token_cap_boundary_is_enforced() {
+        let est = TokenEstimator::default();
+        let mut e = standard();
+        e.summary = "a".repeat(10_000);
+        let n = e.token_len(&est);
+        assert!(n > ENVELOPE_TOKEN_CAP);
+        assert!(e.validate(&est).is_err());
+
+        let ok = standard();
+        assert!(ok.token_len(&est) <= ENVELOPE_TOKEN_CAP);
+        assert!(ok.validate(&est).is_ok());
     }
 }

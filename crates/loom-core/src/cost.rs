@@ -308,4 +308,27 @@ mod tests {
         assert!(s.validate_children(100.0, &[30.0, 30.0]).is_ok());
         assert!(s.validate_children(100.0, &[40.0, 40.0]).is_err());
     }
+
+    /// FR-38: the child's spend must appear in the parent's report as a
+    /// subagent line item, and the total must equal the sum of the lines.
+    #[test]
+    fn subagent_lines_reconcile_into_the_total() {
+        let mut r = CostReport::default();
+        for i in 0..3u64 {
+            r.push(CostEntry {
+                event_id: format!("spawn-{i}"),
+                kind: CostKind::Subagent,
+                label: format!("子任务 {i}"),
+                cu: 12.0 + i as f64,
+                tokens_in: 500,
+                tokens_out: 200,
+                seconds: 2.0,
+                peak_mem_mb: 0.0,
+            });
+        }
+        assert!(r.events_reconcile());
+        assert!(r.dimensions_reconcile());
+        // 12 + 13 + 14
+        assert!((r.total_cu - 39.0).abs() < 1e-6);
+    }
 }

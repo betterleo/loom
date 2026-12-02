@@ -229,4 +229,33 @@ mod tests {
         let sel = select_for_injection(&entries, |_| 1.0, Utc::now(), 10, |s| s.len() as u64 + 20);
         assert!(sel.len() < 10);
     }
+
+    /// FR-48: injection is budget-capped AND traceable — every injected entry
+    /// keeps its session/step source so the model output can be audited.
+    #[test]
+    fn injection_keeps_sources_and_respects_the_20_percent_budget() {
+        let budget = memory_budget(1000);
+        assert_eq!(budget, 200); // FR-22: 20% of the retrieval budget
+        let mk = |id: u8, content: &str| MemoryEntry {
+            id: MemoryId::new(),
+            scope: MemoryScope::Project,
+            repo: "loom".into(),
+            content: content.to_string(),
+            tags: vec![],
+            source: format!("s-{id}/step-2"),
+            confidence: 0.9,
+            created_at: Utc::now() - Duration::days(1),
+            last_hit: Some(Utc::now() - Duration::days(1)),
+            decay: 0.0,
+            negative: false,
+        };
+        // 8 candidates; only part of them fit the 200-token budget.
+        let entries = (0..8u8).map(|i| mk(i, "构建前先跑 cargo fmt")).collect::<Vec<_>>();
+        let sel = select_for_injection(&entries, |_| 1.0, Utc::now(), budget, |s| s.len() as u64 + 20);
+        assert!(!sel.is_empty());
+        assert!(sel.len() < 8, "预算必须实际生效：注入了 {}/8 条", sel.len());
+        for e in &sel {
+            assert!(e.source.starts_with("s-"), "每条注入必须可回溯到会话/步骤");
+        }
+    }
 }

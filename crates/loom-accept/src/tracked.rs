@@ -57,6 +57,24 @@ pub static DEFERRED: &[(&str, &str)] = &[
         "FR-63",
         "自检已实现后端连通/模型能力/索引/磁盘/事务/比例；版本一致性检查项后续补",
     ),
+    // —— 功能已实现、其可量化性能/统计指标顺延 M5 基准专项 ——
+    // 与 tracked_exceptions.rs 的 BENCHMARK_ONLY 列表互为镜像（测试强约束）。
+    ("FR-04", "后端探测逻辑已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-06", "上下文占比计算已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-07", "状态栏渲染已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-10", "非交互输出模式已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-26", "工具注册表已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-32", "子智能体边界（信封唯一通道）已实现；可量化指标随 M5 基准专项销账"),
+    ("FR-35", "子预算 80%/100% 收尾语义已实现；可量化指标随 M5 基准专项销账"),
+    ("FR-36", "取消传播至运行中子任务已实现；可量化指标随 M5 基准专项销账"),
+    ("FR-37", "后端并发不足降级串行已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-38", "子任务 CU 计入父级对账单已实现；可量化指标随 M5 基准专项销账"),
+    ("FR-39", "P50/P90 成本区间估计已实现；回写校准指标随 M5 基准专项销账"),
+    ("FR-43", "事件流发布/订阅已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-44", "JSONL 事件追加 + 撕裂尾恢复已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-45", "会话并行隔离已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-46", "会话状态机已实现；其可量化指标随 M5 基准专项销账"),
+    ("FR-48", "记忆检索 + 20% 预算注入（可溯源）已实现；可量化指标随 M5 基准专项销账"),
     (
         "NFR-05",
         "密钥经 env 注入已实现（不进上下文）；'不落盘'负向断言随审计用例补上后销账",
@@ -103,6 +121,29 @@ mod tests {
         }
         assert!(t.contains(&"FR-64"));
         assert!(t.contains(&"NFR-06"));
+    }
+
+    /// 销账口径的护栏：BENCHMARK_ONLY 是基准专项销账队列。
+    /// 当前 20 项 = 4 项性能 NFR（时延/内存/中断/可移植）+ 16 项功能 FR
+    /// （FR-04/06/07/10/26/32/35/36/37/38/39/43/44/45/46/48，功能验收已覆盖，
+    /// 仅可量化指标顺延）。功能 FR 保持 16 项使交付分母固定为 65——
+    /// 基准专项销账后若忘记移项，此测试会拦住"分母悄悄变大"。
+    #[test]
+    fn benchmark_only_deferred_is_the_m5_queue() {
+        use crate::tracked_exceptions::BENCHMARK_ONLY;
+        let bench: Vec<&str> = BENCHMARK_ONLY.iter().copied().collect();
+        let in_deferred: Vec<&(&str, &str)> = DEFERRED.iter().filter(|(id, _)| bench.contains(id)).collect();
+        assert_eq!(in_deferred.len(), 20, "BENCHMARK_ONLY 与 DEFERRED 的交集应为 20 项（4 NFR + 16 FR）");
+        let mut functional = 0;
+        for (id, reason) in &in_deferred {
+            assert!(reason.contains("基准专项"), "{id} 的延期理由必须指向基准专项");
+            if id.starts_with("FR-") {
+                functional += 1;
+            }
+        }
+        assert_eq!(functional, 16, "功能 FR 顺延项应保持 16（交付分母 = 65 的前提）");
+        let non_bench: Vec<&(&str, &str)> = DEFERRED.iter().filter(|(id, _)| !bench.contains(id)).collect();
+        assert_eq!(DEFERRED.len(), 20 + non_bench.len());
     }
 
     #[test]
