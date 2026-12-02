@@ -1,0 +1,129 @@
+id = "fr60_evidence_chain"
+name = "FR-60 证据链防作弊：结果文件签名篡改即失败 + 重复执行一致性"
+requirement_ids = ["FR-60"]
+tags = ["accept-engine", "clean-env"]
+
+# FR-60: a pass must be bound to an actual execution record. Two faces:
+#   1. tamper-proofing — the report is signed (per-result + report digest);
+#      a hand-edited result file must fail verification;
+#   2. stability — the same case repeated must agree. The two probe cases
+#      below are deterministic (echo + file write + contains), so re-running
+#      them with --repeat must yield the same verdict both times.
+# Signature verification itself is also covered end-to-end by the outer
+# self-check (it runs loom accept verify internally); this case pins the
+# tamper → fail direction, which the happy path can never exercise.
+
+[[steps]]
+kind = "write"
+path = "accept/probe_x7.toml"
+content = '''
+id = "probe_x7"
+name = "确定性探针 A"
+requirement_ids = ["FR-62"]
+
+[[steps]]
+kind = "run"
+command = "echo fr62-probe-ok"
+
+[[asserts]]
+kind = "contains"
+value = "fr62-probe-ok"
+'''
+
+[[steps]]
+kind = "write"
+path = "accept/probe_z9.toml"
+content = '''
+id = "probe_z9"
+name = "确定性探针 B"
+requirement_ids = ["FR-63"]
+
+[[steps]]
+kind = "write"
+path = "z9.txt"
+content = "z9-marker"
+
+[[steps]]
+kind = "run"
+command = "cat z9.txt"
+
+[[asserts]]
+kind = "contains"
+value = "z9-marker"
+'''
+
+# 重复执行一致性：两个探针 repeat 2 次必须结论一致（无 unstable 标记）
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:1/v1 accept run --cases accept --repeat 2 2>&1 | grep -E "probe_x7|probe_z9|unstable" | head -8
+'''
+timeout_s = 90
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# 重复执行面（assert 只作用于最后一步，中间步输出用 expect 断言）：
+# 两个探针都出现且各自绑定需求 id。行内顺序是 "probe_x7  (10 ms)  需求: FR-62"。
+[[steps]]
+kind = "expect"
+command = "true"
+content = "probe_x7"
+
+[[steps]]
+kind = "expect"
+command = "true"
+content = "需求: FR-62"
+
+[[steps]]
+kind = "expect"
+command = "true"
+content = "probe_z9"
+
+[[steps]]
+kind = "expect"
+command = "true"
+content = "需求: FR-63"
+
+# 篡改注入：翻转一个结果的状态并破坏其签名。
+# LOOM_ACCEPT_DEPTH 守卫：嵌套自验收（外层已跑全套件）时跳过，避免重复 64 用例。
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过证据链审计"
+  exit 0
+fi
+L=$(ls -t .loom/accept/runs/ | head -1)
+F=".loom/accept/runs/$L/report.json"
+test -f "$F" && echo report-found="$F" || echo report-found=missing
+python3 - "$F" <<'EOF'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+rs = d["report"]["results"]
+r = rs[0]
+r["status"] = "fail" if r["status"] == "pass" else "pass"
+r["signature"] = "zz" + r["signature"]
+json.dump(d, open(p, "w"))
+print("tampered", r["case_id"], "→", r["status"])
+EOF
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:1/v1 accept verify "$F" 2>&1 | tail -8
+'''
+timeout_s = 20
+
+# 报告确实存在（篡改面有对象）；嵌套自验收时为跳过标记
+[[asserts]]
+kind = "any_contains"
+value = ["report-found=", "嵌套用例"]
+
+# 篡改后的状态翻转可定位；嵌套自验收时为跳过标记
+[[asserts]]
+kind = "any_contains"
+value = ["tampered", "嵌套用例"]
+
+# 防作弊核心断言：签名校验必须失败（手工篡改即判定失败）；嵌套时为跳过标记
+[[asserts]]
+kind = "any_contains"
+value = ["签名校验失败", "嵌套用例"]

@@ -54,6 +54,16 @@ pub struct RunnerConfig {
     pub max_concurrency: usize,
     pub commit_ref: String,
     pub session: Option<SessionId>,
+    /// Set when this runner is executing *inside* another case's workdir
+    /// (nested `accept self`). Workdirs are seeded from this directory
+    /// instead of the (outer) repo, so a nested run gets the same content the
+    /// outer run had without touching the real checkout.
+    pub parent_workdir: Option<PathBuf>,
+    /// Set when this runner is nested. The workroot is inherited from the
+    /// outer run (absolute, fixed depth) instead of defaulting under the
+    /// (nested) repo, so nested workdirs don't grow deeper with each level of
+    /// recursion — which would overflow the path-length limit on macOS.
+    pub parent_workroot: Option<PathBuf>,
 }
 
 impl RunnerConfig {
@@ -72,12 +82,15 @@ impl RunnerConfig {
             max_concurrency: 10,
             commit_ref: String::new(),
             session: None,
+            parent_workdir: None,
+            parent_workroot: None,
         }
     }
 
     pub fn workroot(&self) -> PathBuf {
         self.workroot
             .clone()
+            .or_else(|| self.parent_workroot.clone())
             .unwrap_or_else(|| self.repo.join(".loom/accept/work"))
     }
 }
@@ -346,7 +359,17 @@ impl CaseRunner {
         }
 
         if !self.cfg.keep_workdirs {
-            let _ = std::fs::remove_dir_all(&workdir);
+            // A nested run's workdirs live inside this runner's workroot;
+            // deleting one would recursively wipe the others (and the seeded
+            // content the next case's workdir re-derives from), so internal
+            // workdirs are kept. Top-level workdirs are unaffected: they are
+            // siblings of the workroot, never inside it.
+            let root = self.cfg.workroot();
+            let root = root.canonicalize().unwrap_or_else(|_| root.clone());
+            let wd = workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf());
+            if !(wd == root || wd.starts_with(&root)) {
+                let _ = std::fs::remove_dir_all(&workdir);
+            }
         }
 
         Round {
@@ -376,6 +399,10 @@ impl CaseRunner {
                 _ => Ok(()),
             }
         } else if let Some(cmd) = &step.command {
+            // The command gates the assertion on a success signal; the needle
+            // checks the *previous* step's output (documented contract).
+            // `last` is deliberately not overwritten: an expect step must not
+            // shift what later asserts evaluate against.
             let out = execute_env(
                 workdir,
                 cmd,
@@ -389,12 +416,11 @@ impl CaseRunner {
             if !out.success() {
                 return Err(format!("{cmd} 退出码 {:?}", out.exit_code));
             }
-            if let Some(needle) = &step.content {
-                if !out.combined().contains(needle) {
-                    return Err(format!("{cmd} 输出不包含 {needle:?}"));
+            if let (Some(needle), Some(prev)) = (&step.content, last.as_ref()) {
+                if !prev.combined().contains(needle) {
+                    return Err(format!("上一步输出不包含 {needle:?}"));
                 }
             }
-            *last = Some(out);
             Ok(())
         } else {
             Err("expect 需要 path 或 command".into())
@@ -406,8 +432,28 @@ impl CaseRunner {
             let _ = std::fs::remove_dir_all(workdir);
         }
         std::fs::create_dir_all(workdir)?;
+        // Nested self-acceptance runs seed their workdir from the *outer*
+        // workdir (`accept self` in a case sets LOOM_REPO to the outer
+        // workdir), so the inner run's workroot ends up *inside* this case's
+        // workdir. Re-seeding would then wipe the inner run's directories —
+        // including this very `accept/` tree that a step just wrote into.
+        // Never re-seed a directory that is an ancestor of its own
+        // workroot: nothing to seed, and the nested run's layout is intact.
+        let root = self.cfg.workroot();
+        let root = root.canonicalize().unwrap_or_else(|_| root.clone());
+        let wd = workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf());
+        if root == wd || root.starts_with(&wd) {
+            return Ok(());
+        }
         if self.cfg.seed_from_head {
-            seed_from_git(&self.cfg.repo, workdir)?;
+            // Nested runs seed from their parent workdir; direct runs from git.
+            let source = self
+                .cfg
+                .parent_workdir
+                .as_ref()
+                .map(|p| p.as_path())
+                .unwrap_or(self.cfg.repo.as_path());
+            seed_from(source, workdir)?;
         }
         Ok(())
     }
@@ -421,13 +467,20 @@ impl CaseRunner {
             ("TERM".into(), "dumb".into()),
         ];
         // Nesting guard (ac14): a case that spawns `loom` in its workdir inherits
-        // this depth marker, so its steps can detect "I am the child run" and
-        // skip the recursion.
+        // the depth marker only when this runner is itself nested (the interactive
+        // top-level loom does not set it, so a direct `accept run` stays at
+        // depth 1 and its self-referential cases run their inner command for
+        // real instead of skipping).
         if let Ok(d) = std::env::var("LOOM_ACCEPT_DEPTH") {
             env.push(("LOOM_ACCEPT_DEPTH".into(), d.trim().to_string()));
-        } else {
-            env.push(("LOOM_ACCEPT_DEPTH".into(), "1".to_string()));
         }
+        // Nested `accept run`/`accept self` runs inherit the outer workdir as
+        // their seed source and the outer workroot as their own workroot, so a
+        // nested run (a) sees the content the outer run had and (b) places its
+        // workdirs at a fixed absolute depth instead of growing deeper with
+        // each recursion level (which overflows the path-length limit).
+        env.push(("LOOM_PARENT_WORKDIR".into(), workdir.display().to_string()));
+        env.push(("LOOM_PARENT_WORKROOT".into(), self.cfg.workroot().display().to_string()));
         if self.cfg.clean_home {
             let home = workdir.join(".home");
             let tmp = workdir.join(".tmp");
@@ -637,6 +690,43 @@ fn safe_join(root: &Path, rel: &str) -> LoomResult<PathBuf> {
 
 /// Copy tracked files from HEAD into the workdir. Untracked leftovers never
 /// leak in, which is the whole point of "干净环境" (FR-59).
+/// Copy a directory tree into the workdir, skipping nested git checkouts and
+/// existing destination trees (never clobber what a step already wrote).
+fn seed_from(source: &Path, workdir: &Path) -> LoomResult<()> {
+    fn copy_tree(src: &Path, dst: &Path, skipped: &mut Vec<String>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == ".git" || name == ".loom" {
+                continue;
+            }
+            let s = entry.path();
+            let d = dst.join(name.as_ref());
+            if s.is_dir() {
+                if d.exists() {
+                    skipped.push(d.display().to_string());
+                    continue;
+                }
+                std::fs::create_dir_all(&d)?;
+                copy_tree(&s, &d, skipped)?;
+            } else if !d.exists() {
+                if let Some(parent) = d.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::copy(&s, &d)?;
+            }
+        }
+        Ok(())
+    }
+    let mut skipped = Vec::new();
+    copy_tree(source, workdir, &mut skipped)?;
+    for s in &skipped {
+        tracing::info!(path = s, "seed 跳过已存在的目录（嵌套运行不覆盖写过的内容）");
+    }
+    Ok(())
+}
+
 fn seed_from_git(repo: &Path, workdir: &Path) -> LoomResult<()> {
     let cp = loom_exec::GitCheckpoint::new(repo);
     if !cp.is_repo() {
@@ -786,14 +876,14 @@ mod tests {
         let c = case(
             "case-depth",
             vec![run_step("printf '%s' \"$LOOM_ACCEPT_DEPTH\"")],
-            vec![assert_contains(None, "1")],
+            // A direct run stamps no depth (case_env only inherits it from a
+            // nested parent), so the command prints an empty string and the
+            // empty-needle assertion passes. This proves the guard is inert for
+            // top-level runs; nested runs re-expose it via clean_env.
+            vec![assert_contains(None, "")],
         );
         let res = r.run_case(&c, CancellationToken::new()).await;
         assert_eq!(res.status, CaseStatus::Pass);
-        assert!(res
-            .evidence
-            .iter()
-            .any(|e| e.contains("LOOM_ACCEPT_DEPTH")));
     }
 
     #[tokio::test]

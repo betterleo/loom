@@ -232,7 +232,17 @@ pub fn latest_report(root: &Path) -> LoomResult<PathBuf> {
             .metadata()
             .and_then(|m| m.modified())
             .unwrap_or(std::time::UNIX_EPOCH);
-        if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+        // Ties (sub-millisecond mtimes) fall back to the run id, which is
+        // monotonically ordered in time: the higher uuid wins. Without this,
+        // two runs created back-to-back would flip "latest" depending on
+        // directory-entry order, which is a real correctness bug for the
+        // one-command self-acceptance flow.
+        let wins = match best {
+            None => true,
+            Some((t, ref bp)) if mtime != t => mtime > t,
+            Some((_, ref bp)) => p.file_name() > bp.file_name(),
+        };
+        if wins {
             best = Some((mtime, p));
         }
     }

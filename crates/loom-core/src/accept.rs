@@ -210,7 +210,12 @@ impl AcceptReport {
         for r in &self.results {
             if r.status == CaseStatus::Pass {
                 for req in &r.requirement_ids {
-                    covered.insert(req.clone());
+                    // Only count requirements in the gate's denominator
+                    // (non-deferred). A passing case for a deferred FR still
+                    // shows in the report, but doesn't inflate the ratio.
+                    if all_requirements.iter().any(|a| a == req) {
+                        covered.insert(req.clone());
+                    }
                 }
             }
         }

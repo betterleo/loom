@@ -36,7 +36,29 @@ impl CaseFile {
 /// Walk `dir` for `*.toml` case files, sorted by case id for deterministic
 /// reporting. `dir` is resolved against `root` when relative.
 pub fn discover_cases(root: &Path, dir: &Path) -> LoomResult<Vec<CaseFile>> {
-    let base = if dir.is_absolute() { dir.to_path_buf() } else { root.join(dir) };
+    // Resolve the cases path relative to `root` (the repo), but fall back to
+    // the current working directory when `root` does not contain it. A nested
+    // `accept self` runs with repo = the *outer* workdir, whose `accept/` tree
+    // was seeded in place (not inside the nested repo); the nested process's
+    // CWD is that outer workdir, so the directory is found there. Without this
+    // fallback the nested self-acceptance could never discover its suite.
+    let base = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        let repo_base = root.join(dir);
+        if repo_base.exists() {
+            repo_base
+        } else if let Ok(cwd) = std::env::current_dir() {
+            let cwd_base = cwd.join(dir);
+            if cwd_base.exists() {
+                cwd_base
+            } else {
+                repo_base
+            }
+        } else {
+            repo_base
+        }
+    };
     if !base.exists() {
         return Err(LoomError::Config(format!(
             "用例目录或文件不存在：{}",

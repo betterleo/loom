@@ -13,7 +13,7 @@
 
 pub static NOT_IMPLEMENTED: &[&str] = &["FR-65", "FR-66", "FR-67", "NFR-08"];
 
-pub static PARTIAL: &[&str] = &["FR-63", "NFR-05", "NFR-07", "NFR-09", "NFR-10"];
+pub static PARTIAL: &[&str] = &["NFR-05", "NFR-07", "NFR-09", "NFR-10"];
 
 /// 功能已实现，仅性能指标（时延/内存/中断/可移植）需 M5 专项基准验证。
 pub static BENCHMARK_ONLY: &[&str] = &[

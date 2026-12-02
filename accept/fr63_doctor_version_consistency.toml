@@ -1,0 +1,51 @@
+id = "fr63_doctor_version_consistency"
+name = "FR-63 自检：版本一致性检查项（model/backend 来源可解释）"
+requirement_ids = ["FR-63"]
+tags = ["doctor", "clean-env"]
+
+# FR-63 最后一块：版本一致性。doctor 已覆盖后端连通/模型存在/索引/事务/磁盘；
+# 这里断言"一致性"面——同一个配置键的生效值必须与其来源一致（config explain
+# 是 doctor 的逐键视角，两者必须说同一句话）。
+#
+# clean-env 用例：runner 提供 fresh HOME + 隔离 workdir；backend 指向一个死
+# 端口使 doctor 在连通性检查处给出确定性失败，而不依赖真实模型服务。
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend ollama --backend-url http://127.0.0.1:1 --model dummy-model-x9 doctor 2>&1 | grep -E "http|ollama|dummy"
+echo doctor-grep-rc=$?
+'''
+timeout_s = 30
+
+# doctor 把 --model 的值回显（与 explain 的 model 一致）
+[[asserts]]
+kind = "contains"
+value = "dummy-model-x9"
+
+# doctor 报告 --backend 的值（与 explain 的 backend 一致）
+[[asserts]]
+kind = "contains"
+value = "ollama"
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend ollama --backend-url http://127.0.0.1:1 --model dummy-model-x9 config explain model 2>&1
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend ollama --backend-url http://127.0.0.1:1 --model dummy-model-x9 config explain backend 2>&1
+'''
+timeout_s = 20
+
+# explain 与 doctor 必须一致：同一键、同一值（explain 加引号）、来源标注齐全
+[[asserts]]
+kind = "contains"
+value = "model = \"dummy-model-x9\""
+
+[[asserts]]
+kind = "contains"
+value = "backend = \"ollama\""
+
+# 来源可解释：两键的来源一致（都来自 cli 标志）
+[[asserts]]
+kind = "contains"
+value = "来源：cli"

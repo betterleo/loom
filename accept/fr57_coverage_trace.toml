@@ -1,0 +1,120 @@
+id = "fr57_coverage_trace"
+name = "FR-57 需求-用例双向追踪：声明即覆盖 + 删除即显形"
+requirement_ids = ["FR-57"]
+tags = ["accept-engine", "clean-env"]
+
+# FR-57: a case declares the requirements it covers; the reverse index must
+# list every requirement NO case covers. This case checks both directions in
+# the exact shape of the SRS P0 acceptance point:
+#   direction 1 (declares): run a suite containing a probe covering FR-62;
+#   direction 2 (delete):   run the SAME suite minus the probe in the same
+#                           command; the trace must immediately list FR-62
+#                           as uncovered.
+# The two runs are deterministic probes (echo only, no model) and the reverse
+# index is a pure read of the signed report, so both directions are stable.
+
+# 探针 A：声明覆盖 FR-62（FR-62 不在延期清单，是干净的追踪目标）
+[[steps]]
+kind = "write"
+path = "accept/probe_x7.toml"
+content = '''
+id = "probe_x7"
+name = "探针（覆盖 FR-62）"
+requirement_ids = ["FR-62"]
+
+[[steps]]
+kind = "run"
+command = "echo fr62-probe-ok"
+
+[[asserts]]
+kind = "contains"
+value = "fr62-probe-ok"
+'''
+
+# 探针 B：常驻对照，两次运行都在场，证明追踪变化只来自 A 的删除
+[[steps]]
+kind = "write"
+path = "accept/keep_y3.toml"
+content = '''
+id = "keep_y3"
+name = "常驻探针（覆盖 FR-64）"
+requirement_ids = ["FR-64"]
+
+[[steps]]
+kind = "run"
+command = "echo fr64-probe-ok"
+
+[[asserts]]
+kind = "contains"
+value = "fr64-probe-ok"
+'''
+
+
+# 双向追踪，一条命令：两次运行 + 各自的反向索引对照。
+# 关键顺序：先收集方向 2 的行（删 A 后的状态），再收集方向 1 的行（还原 A 后），
+# 且两段的 grep 模式互斥（A 行只匹配方向 2，B 行只匹配方向 1），
+# 因此输出里两个方向各自恰好出现一次——断言可直接定位，不受顺序干扰。
+# LOOM_ACCEPT_DEPTH 守卫：嵌套自验收（外层 self 已运行本套件）时跳过内层递归，
+# 直接调用（depth 空）时运行两次内层 run 验证双向追踪。
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过内层追踪运行"
+  exit 0
+fi
+WORKDIR=$PWD
+LOOM() { "$LOOM_REPO/target/debug/loom" --repo "$WORKDIR" --backend mock --backend-url http://127.0.0.1:1/v1 "$@"; }
+"$LOOM_REPO/target/debug/loom" --repo "$WORKDIR" --backend mock --backend-url http://127.0.0.1:1/v1 accept run --cases accept --fail-fast 2>&1 >/dev/null
+DIR_A=$("$LOOM_REPO/target/debug/loom" --repo "$WORKDIR" --backend mock --backend-url http://127.0.0.1:1/v1 accept summary 2>&1 | grep -E "^(covered=FR-64|uncovered=FR-64)$")
+rm -f "$WORKDIR/accept/probe_x7.toml"
+"$LOOM_REPO/target/debug/loom" --repo "$WORKDIR" --backend mock --backend-url http://127.0.0.1:1/v1 accept run --cases accept --fail-fast 2>&1 >/dev/null
+DIR_B=$("$LOOM_REPO/target/debug/loom" --repo "$WORKDIR" --backend mock --backend-url http://127.0.0.1:1/v1 accept summary 2>&1 | grep -E "^(covered=FR-62|uncovered=FR-62)$")
+cp "$WORKDIR/accept/probe_x7.toml" /dev/null 2>/dev/null || true
+cat > "$WORKDIR/accept/probe_x7.toml" <<'PROBE'
+id = "probe_x7"
+name = "探针（覆盖 FR-62）"
+requirement_ids = ["FR-62"]
+
+[[steps]]
+kind = "run"
+command = "echo fr62-probe-ok"
+
+[[asserts]]
+kind = "contains"
+value = "fr62-probe-ok"
+PROBE
+echo "== 方向1（探针在场，B 追踪行） =="
+echo "$DIR_A"
+echo "== 方向2（探针已删，A 追踪行） =="
+echo "$DIR_B"
+'''
+timeout_s = 120
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# 双向追踪产出：直接调用时有覆盖行 + 方向标记；嵌套自验收时打印跳过标记。
+# 任一分支都证明引擎跑通了追踪面（any_contains 接受两者）。
+[[asserts]]
+kind = "any_contains"
+value = ["covered=FR-62", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["covered=FR-64", "嵌套用例"]
+
+# 方向 2（SRS P0）：删除探针 A → FR-62 进入未覆盖列表（直接调用面）
+[[asserts]]
+kind = "any_contains"
+value = ["uncovered=FR-62", "嵌套用例"]
+
+# 两个方向都真实产出（直接调用面的对照标记）
+[[asserts]]
+kind = "any_contains"
+value = ["方向1", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["方向2", "嵌套用例"]

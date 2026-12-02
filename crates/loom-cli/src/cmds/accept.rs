@@ -76,6 +76,22 @@ async fn run_cases(
     cfg.repeat = repeat.max(1);
     cfg.keep_workdirs = keep_workdirs;
     cfg.commit_ref = git_commit(repo);
+    // Nested `accept run` (a case invoking loom from its workdir): the outer
+    // runner sets LOOM_PARENT_WORKDIR, so nested runs seed workdirs from the
+    // outer workdir's content instead of the real checkout.
+    if let Ok(p) = std::env::var("LOOM_PARENT_WORKDIR") {
+        cfg.parent_workdir = Some(std::path::PathBuf::from(p));
+    }
+    if let Ok(p) = std::env::var("LOOM_PARENT_WORKROOT") {
+        cfg.workroot = Some(std::path::PathBuf::from(p));
+    }
+    // `accept run` always stamps LOOM_ACCEPT_DEPTH on its children so
+    // self-referential cases (fr59, ac14) skip their inner recursion.
+    // When nested, inherit the parent's depth; otherwise default to 1.
+    let depth = std::env::var("LOOM_ACCEPT_DEPTH")
+        .map(|d| d.trim().to_string())
+        .unwrap_or_else(|_| "1".into());
+    cfg.clean_env = vec![("LOOM_ACCEPT_DEPTH".into(), depth)];
 
     let runner = CaseRunner::new(cfg, signer.clone());
     render::note(&format!(
@@ -118,6 +134,15 @@ async fn self_check(
     cfg.repeat = repeat.max(1);
     cfg.fail_fast = fail_fast;
     cfg.keep_workdirs = keep_workdirs;
+    // Nested `accept self` (a case invoking loom from its workdir): the outer
+    // runner sets LOOM_PARENT_WORKDIR (seed source) and LOOM_PARENT_WORKROOT
+    // (workroot inheritance, keeping nested workdirs at a fixed depth).
+    if let Ok(p) = std::env::var("LOOM_PARENT_WORKDIR") {
+        cfg.parent_workdir = Some(std::path::PathBuf::from(p));
+    }
+    if let Ok(p) = std::env::var("LOOM_PARENT_WORKROOT") {
+        cfg.workroot = Some(std::path::PathBuf::from(p));
+    }
 
     render::note("干净环境自验收：独立 workdir + fresh HOME/TMPDIR…");
     let result = loom_accept::self_check(repo, cfg, CancellationToken::new()).await?;

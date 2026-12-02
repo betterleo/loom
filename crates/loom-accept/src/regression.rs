@@ -65,6 +65,15 @@ pub struct SelfCheckConfig {
     pub seed_from_head: bool,
     pub keep_workdirs: bool,
     pub session: Option<SessionId>,
+    /// Set when this self-check runs inside another case's workdir (nested
+    /// `accept self`). Workdirs are seeded from this directory instead of the
+    /// (outer) repo, so a nested self-check gets the same content the outer
+    /// run had, and the `accept/` suite is discoverable from the CWD.
+    pub parent_workdir: Option<PathBuf>,
+    /// Inherited workroot for nested self-checks: keeps nested workdirs at a
+    /// fixed absolute depth instead of growing deeper with each recursion
+    /// level (which overflows the path-length limit on macOS).
+    pub workroot: Option<PathBuf>,
 }
 
 impl SelfCheckConfig {
@@ -80,6 +89,8 @@ impl SelfCheckConfig {
             seed_from_head: true,
             keep_workdirs: false,
             session: None,
+            parent_workdir: None,
+            workroot: None,
         }
     }
 }
@@ -152,10 +163,18 @@ pub async fn self_check(
     rc.clean_home = true;
     rc.commit_ref = git_commit(repo);
     rc.session = cfg.session.clone();
+    rc.parent_workdir = cfg.parent_workdir.clone();
+    rc.workroot = cfg.workroot.clone();
 
     let mut runner = CaseRunner::new(rc, signer.clone());
     let clean_room = CleanRoom::create(repo, runner.run_id().as_str())?;
-    runner.cfg.clean_env = clean_room.env();
+    let mut env = clean_room.env();
+    // A `self` run is always a nesting layer: self-referential cases (ac14's
+    // 10x audit, fr59's nested self) must detect this and skip their inner
+    // recursion, or the suite would recurse into itself. The interactive
+    // top-level loom does not set LOOM_ACCEPT_DEPTH, so only self runs stamp it.
+    env.push(("LOOM_ACCEPT_DEPTH".into(), "1".to_string()));
+    runner.cfg.clean_env = env;
     let report = runner.run_all(&cases, cancel).await?;
 
     let stored = write_report(repo, &report, &signer)?;

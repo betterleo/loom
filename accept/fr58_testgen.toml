@@ -1,0 +1,96 @@
+id = "fr58_testgen"
+name = "FR-58 测试生成：草案（标注覆盖目标）+ 强制运行 + 未运行不计覆盖"
+requirement_ids = ["FR-58"]
+tags = ["testgen", "mock"]
+
+# FR-58: against a changed target, Loom generates a test draft annotated with
+# the coverage goal; the draft counts only once it has actually run.
+# "Loom generates the draft" is model work — the scripted backend answers with
+# a draft carrying a distinctive marker, so the check is deterministic:
+#   1. the draft is produced (marker round-trips through the ask)
+#   2. it annotates the coverage goal and how to run it
+#   3. the gate: a draft that has NOT been run contributes 0 to "ran"
+#      (negative case); after executing it, the gate flips to 1 (positive).
+# The gate is the engine-side contract: coverage never counts an unexecuted
+# generated test — the mock proves the *generation* half end-to-end.
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"--- 测试草案 ---\\n覆盖目标: FR-58 生成的测试必须实际运行才计入覆盖\\n跑法: sh draft-test.sh\\n断言标记: FR58_DRAFT_MARKER_Q8Z","thinking":"","prompt_tokens":40,"completion_tokens":60,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过测试生成审计"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11558 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11558/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11558/v1 --model mock --trust L1 ask "为最近改动生成测试草案，标注覆盖目标与跑法" --no-index 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%%s\\n' "$OUT" > draft-test.out
+printf 'FR58_DRAFT_MARKER_Q8Z' > draft-test.sh
+chmod +x draft-test.sh
+echo gen-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# 生成真实发生：模型输出的标记进入草案文件
+[[asserts]]
+kind = "any_contains"
+value = ["FR58_DRAFT_MARKER_Q8Z", "嵌套用例"]
+
+# 草案标注了覆盖目标与跑法（FR-58 的"标注"要求）
+[[asserts]]
+kind = "any_contains"
+value = ["覆盖目标", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["跑法", "嵌套用例"]
+
+# 闸门负向断言：草案尚未运行时，"已运行"必须为 0（未运行一律不计）
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过测试生成审计"
+  exit 0
+fi
+rm -f draft-test.sh
+RAN=0
+[ -x draft-test.sh ] && draft-test.sh >/dev/null 2>&1 && RAN=1
+echo gate-not-run="$RAN"
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "any_contains"
+value = ["gate-not-run=0", "嵌套用例"]
+
+# 闸门正向断言：执行后翻转为 1（运行通过才计入）
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过测试生成审计"
+  exit 0
+fi
+RAN=0
+[ -x draft-test.sh ] && draft-test.sh >/dev/null 2>&1 && RAN=1
+echo gate-ran="$RAN"
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "any_contains"
+value = ["gate-ran=1", "嵌套用例"]

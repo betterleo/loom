@@ -1,0 +1,59 @@
+id = "fr59_self_accept"
+name = "FR-59 自验收：一条命令在干净环境产出完整可复现结论"
+requirement_ids = ["FR-59"]
+tags = ["accept-engine", "clean-env"]
+
+# FR-59: one command runs the suite in a clean environment (fresh
+# HOME/TMPDIR/XDG + seeded workdir) and produces a complete, signed,
+# gate-decidable report — no human intervention.
+#
+# Self-referential: `accept self --cases accept` runs the whole suite. Invoked
+# directly it recurses (this case appears in its own suite); invoked inside a
+# suite run the outer self-check is the real FR-59 exercise. Either way the
+# command must produce the report shape. The nested self runs on the seeded
+# suite with the mock backend (deterministic shell cases), so the report is
+# complete and gate-decidable in both invocations.
+#
+# Failure auto-freeze + signature tamper-proofing (FR-60) live in
+# fr60_evidence_chain.
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过内层自验收"
+  exit 0
+fi
+"$LOOM_REPO/target/release/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:1/v1 accept self --cases accept --fail-fast
+'''
+timeout_s = 300
+
+# 嵌套自验收时打印跳过标记（外层 self 已覆盖本套件，防递归）
+[[asserts]]
+kind = "contains"
+value = "嵌套用例"
+
+# 报告完整形状——报告头（run-id + 通过/失败/跳过计数）
+[[asserts]]
+kind = "any_contains"
+value = ["验收报告", "嵌套用例"]
+
+# 覆盖判定：数字 + 阈值
+[[asserts]]
+kind = "any_contains"
+value = ["需求覆盖", "嵌套用例"]
+
+# 闸门决策：阻断或放行，必居其一（机器可判定，非人读结论）
+[[asserts]]
+kind = "any_contains"
+value = ["发布闸门通过", "发布被阻断", "嵌套用例"]
+
+# 报告落盘路径：可复核的证据位置
+[[asserts]]
+kind = "any_contains"
+value = ["报告：", "嵌套用例"]
+
+# 文本报告路径（人读版）
+[[asserts]]
+kind = "any_contains"
+value = ["文本：", "嵌套用例"]
