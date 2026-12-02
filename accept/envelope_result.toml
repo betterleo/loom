@@ -1,0 +1,59 @@
+id = "envelope_result"
+name = "FR-34 结果信封结构（摘要/完成/成本）"
+requirement_ids = ["FR-34"]
+tags = ["run", "mock"]
+
+# FR-34: a finished step is reported through the fixed result envelope
+# (status / summary / changed files / cost). Driven by the scripted backend, the
+# step must complete and the run must surface its completed count and cost. The
+# step's summary text scrolls above the 800-char evidence tail, so the assert
+# anchors on the stable completion marker + cost line instead.
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t && echo x > a.rs && git add -A && git commit -qm init && echo git-ready
+'''
+timeout_s = 10
+
+[[steps]]
+kind = "write"
+path = "plan.json"
+content = '''
+{ "id": "p-env", "task": "t", "created_at": "2026-01-01T00:00:00Z", "confirmed": true,
+  "steps": [ { "id": "s1", "goal": "改 a.rs", "files": ["a.rs"], "verify": ["true"], "writes": true, "idempotent": false } ] }
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"结果：已改写 a.rs，新增一个辅助函数。","prompt_tokens":30,"completion_tokens":20,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p .home && export HOME="$PWD/.home"
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11561 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11561/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$(HOME="$PWD/.home" "$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11561/v1 --model mock --trust L1 run --plan "$PWD/plan.json" -y 2>&1)
+RC=$?
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo "$OUT" | tail -6
+echo rc=$RC
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The envelope's completed status surfaces as the step marker + cost total.
+[[asserts]]
+kind = "any_contains"
+value = ["1 步完成", "0 步未成功", "CU"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic", "不是 git 仓库"]

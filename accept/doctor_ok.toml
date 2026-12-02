@@ -1,0 +1,31 @@
+id = "doctor_ok"
+name = "FR-09 环境诊断（doctor）"
+requirement_ids = ["FR-09"]
+tags = ["doctor"]
+
+# FR-09: doctor reports each environment dimension. After git init + index, a
+# healthy repo must show the config/index/session checks pass and a backend
+# status — deterministically, no model call required for the structural checks.
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t && echo x > a.rs && git add -A && git commit -qm init
+mkdir -p src && printf 'fn doctor_marker_r5() {}\n' > src/lib.rs
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" doctor --repo "$PWD" 2>&1 | head -14
+echo rc=$?
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The structural checks render; a healthy repo shows the accept/config checks.
+[[asserts]]
+kind = "any_contains"
+value = ["配置", "索引", "会话", "后端"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

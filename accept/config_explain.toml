@@ -1,0 +1,25 @@
+id = "config_explain"
+name = "FR-52 配置分层来源可解释（config explain）"
+requirement_ids = ["FR-52"]
+tags = ["config"]
+
+# FR-52: each config item's effective value and its origin layer are explainable
+# deterministically. An unconfigured item reports its default + source "default".
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" config explain backend 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "来源：default"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "无法连接后端"]

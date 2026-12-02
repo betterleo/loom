@@ -1,0 +1,31 @@
+id = "quiet_json_output"
+name = "FR-11 非交互输出形态（--quiet/--json）"
+requirement_ids = ["FR-11"]
+tags = ["output"]
+
+# FR-11: the CLI exposes --print/--json/--quiet output forms and fixed exit
+# codes. These flags must be accepted by a backend-independent command without
+# altering its contract (a bad flag is an argparse error; a good one runs).
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --quiet trust show 2>&1; echo quiet-rc=$?
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --json trust show 2>&1 | head -3; echo json-rc=${PIPESTATUS[0]}
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "quiet-rc=0"
+
+[[asserts]]
+kind = "contains"
+value = "json-rc=0"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["unexpected argument", "panic"]

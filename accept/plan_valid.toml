@@ -1,0 +1,48 @@
+id = "plan_valid"
+name = "FR-17 合法计划解析（mock）"
+requirement_ids = ["FR-17"]
+tags = ["plan", "mock"]
+
+# FR-17: a model that emits a *valid* plan JSON yields a parsed, well-formed
+# draft. Driven by the scripted backend so the model output is deterministic.
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"{\"steps\":[{\"goal\":\"给 a.rs 加一个函数\",\"files\":[\"a.rs\"],\"verify\":[\"true\"]}]}","prompt_tokens":40,"completion_tokens":20,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+MB="$LOOM_REPO/target/debug/examples/loom-mock-backend"
+LOOM="$LOOM_REPO/target/debug/loom"
+"$MB" --port 11501 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+# Wait until the endpoint is up. A GET /v1/models consumes no scripted reply
+# (only chat/completions pops one), so this is a safe readiness probe.
+for i in $(seq 1 60); do
+  curl -sf http://127.0.0.1:11501/v1/models >/dev/null 2>&1 && break
+  sleep 0.2
+done
+OUT=$("$LOOM" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11501/v1 --model mock --trust L1 plan "给 a 加函数" 2>&1)
+RC=$?
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo "$OUT" | tail -6
+echo rc=$RC
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The rendered plan + its "已保存" confirmation survive the 800-char tail; the
+# goal line itself can scroll off, so assert on the stable markers instead.
+[[asserts]]
+kind = "any_contains"
+value = ["验收：true", "接受这份计划吗", "已保存"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "计划不是合法 JSON", "缺少 steps"]

@@ -1,0 +1,35 @@
+id = "memory_governance"
+name = "FR-23 记忆治理（列表/写入/删除）"
+requirement_ids = ["FR-23"]
+tags = ["memory"]
+
+# FR-23: memory governance commands behave deterministically. Adding a memory
+# makes it appear in the listing; forgetting a missing id is a clean 未找到
+# error, not a crash. (The six-command surface ships list/add/forget/purge;
+# export/purge-confirm are the deferred remainder of this FR.)
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory add "测试记忆：项目用 Rust" 2>&1
+MID=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" memory list 2>&1 | grep -o 'mem-[0-9a-f-]*' | head -1)
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory list 2>&1
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory forget no-such-mem 2>&1
+echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "测试记忆：项目用 Rust"
+
+[[asserts]]
+kind = "contains"
+value = "未找到"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

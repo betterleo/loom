@@ -1,0 +1,26 @@
+id = "plan_gate_no_plan"
+name = "FR-25 无计划拒绝执行"
+requirement_ids = ["FR-25"]
+tags = ["run"]
+
+# FR-25: execution without a validated, confirmed plan is rejected — not warned
+# about. This is the deterministic half of the plan gate (the mock cases cover
+# the model half).
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L1 run --plan /does/not/exist.json --allow-non-git -y 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["未找到", "无法读取", "No such file", "不存在"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

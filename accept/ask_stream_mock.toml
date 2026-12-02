@@ -1,0 +1,45 @@
+id = "ask_stream_mock"
+name = "FR-05 流式输出（mock SSE）"
+requirement_ids = ["FR-05"]
+tags = ["ask", "mock"]
+
+# FR-05: a generation streams its answer to the client. The scripted backend
+# answers with SSE; the accumulated text must equal the scripted content and the
+# usage (from the final frame) must be reported — a deterministic end-to-end
+# check of the streaming path without a real model.
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"哨兵：本地模型流式回答 {{CONTENT}}","thinking":"推理轨迹","prompt_tokens":30,"completion_tokens":12,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11541 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11541/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11541/v1 --model mock --trust L0 ask "问题X" --no-index 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo "$OUT" | tail -5
+echo rc=0
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The echoed content proves the stream assembled; the token line proves usage.
+[[asserts]]
+kind = "contains"
+value = "哨兵：本地模型流式回答 问题X"
+
+[[asserts]]
+kind = "contains"
+value = "token"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic"]

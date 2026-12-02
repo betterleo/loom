@@ -1,0 +1,25 @@
+id = "ctx_ref_syntax"
+name = "FR-12 上下文引用语法解析"
+requirement_ids = ["FR-12"]
+tags = ["context"]
+
+# FR-12: @-reference syntax parses into context fragments. A parse that cannot
+# resolve must offer candidates rather than silently dropping — we probe with a
+# reference and assert the parser responds (resolved or candidate), never a
+# backend call or a crash.
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p src && printf 'fn loom_ctx_target_zx() {}\n' > src/lib.rs
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" index >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" ask "看 @sym:loom_ctx_target_zx" --no-index 2>&1; echo rc=$?
+'''
+timeout_s = 25
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

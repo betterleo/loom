@@ -1,0 +1,34 @@
+id = "resume_session"
+name = "FR-13 会话恢复（resume）"
+requirement_ids = ["FR-13"]
+tags = ["sessions"]
+
+# FR-13: resume reloads a session. Resuming an existing session must succeed;
+# resuming a missing one must be a clean 未找到 error, not a crash.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L0 ask "hi" --no-index >/dev/null 2>&1
+SID=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions list 2>&1 | grep -o 's-[0-9a-f-]*' | head -1)
+echo "SID=$SID"
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" resume "$SID" --dry-run 2>&1 | tail -3
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" resume s-no-such-session-xyz 2>&1 | tail -3
+echo rc=$?
+'''
+timeout_s = 25
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "SID=s-"
+
+[[asserts]]
+kind = "contains"
+value = "未找到"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

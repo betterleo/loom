@@ -33,6 +33,12 @@ pub use router::ModelRouter;
 pub enum BackendKind {
     Ollama,
     OpenAiCompat,
+    /// A scripted OpenAI-compatible endpoint (see `examples/loom-mock-backend`).
+    /// The wire contract is identical to oMLX; only the *content* of each reply
+    /// is driven by a replies file. Exposed so a `mock` backend can be selected
+    /// from config/env while the real chat path stays 100% honest (every byte
+    /// comes back over HTTP from the endpoint).
+    Mock,
 }
 
 impl BackendKind {
@@ -40,6 +46,7 @@ impl BackendKind {
         match s.trim().to_ascii_lowercase().as_str() {
             "ollama" => Some(BackendKind::Ollama),
             "omlx" | "openai" | "openai-compat" | "compat" | "remote" => Some(BackendKind::OpenAiCompat),
+            "mock" | "scripted" => Some(BackendKind::Mock),
             _ => None,
         }
     }
@@ -48,6 +55,7 @@ impl BackendKind {
         match self {
             BackendKind::Ollama => "ollama",
             BackendKind::OpenAiCompat => "openai-compat",
+            BackendKind::Mock => "mock",
         }
     }
 }
@@ -80,6 +88,18 @@ impl BackendConfig {
             api_key: std::env::var("LOOM_API_KEY").ok(),
             timeout: Duration::from_secs(600),
             concurrency: 1,
+        }
+    }
+
+    /// Scripted endpoint. Replies come from the endpoint's `MOCK_REPLIES` file;
+    /// the base_url is where that endpoint is listening.
+    pub fn mock() -> Self {
+        Self {
+            kind: BackendKind::Mock,
+            base_url: "http://127.0.0.1:11435/v1".into(),
+            api_key: None,
+            timeout: Duration::from_secs(60),
+            concurrency: 2,
         }
     }
 }
@@ -139,9 +159,14 @@ pub fn build(cfg: &BackendConfig) -> LoomResult<Arc<dyn ChatBackend>> {
         .build()
         .map_err(|e| LoomError::Backend { backend: cfg.kind.as_str().into(), message: e.to_string() })?;
 
+    // The mock backend speaks the same OpenAI-compatible wire protocol; the
+    // endpoint it points at is scripted. Reusing the adapter keeps one
+    // normalizer for all non-Ollama backends.
     Ok(match cfg.kind {
         BackendKind::Ollama => Arc::new(ollama::OllamaBackend::new(cfg.clone(), client)),
-        BackendKind::OpenAiCompat => Arc::new(openai::OpenAiBackend::new(cfg.clone(), client)),
+        BackendKind::OpenAiCompat | BackendKind::Mock => {
+            Arc::new(openai::OpenAiBackend::new(cfg.clone(), client))
+        }
     })
 }
 

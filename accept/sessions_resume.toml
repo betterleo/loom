@@ -1,0 +1,40 @@
+id = "sessions_resume"
+name = "FR-53 会话恢复（mock）"
+requirement_ids = ["FR-53"]
+tags = ["sessions", "mock"]
+
+# FR-53: resuming a session restores prior context. We create a session with a
+# scripted `ask`, then resume it; the resume must succeed and carry the session.
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"记住了：项目用 Rust。","prompt_tokens":20,"completion_tokens":10,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11531 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11531/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11531/v1 --model mock --trust L0 ask "这个项目的语言？" --no-index 2>&1)
+SID=$(echo "$OUT" | grep -o 's-[0-9a-f-]*' | head -1)
+echo "session: $SID"
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions list 2>&1
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo rc=0
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["会话", "s-"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic"]

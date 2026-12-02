@@ -1,0 +1,35 @@
+id = "search_no_backend"
+name = "FR-68 检索走独立嵌入通道（无需后端）"
+requirement_ids = ["FR-68"]
+tags = ["search"]
+
+# FR-68: retrieval with a vector re-rank uses an embedding channel decoupled
+# from the generation backend. With no backend running, FTS search must still
+# work (the vector channel degrades gracefully rather than erroring the whole
+# retrieval path).
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p src && printf 'fn foo() {}\n' > src/lib.rs
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" index 2>&1 | tail -3
+'''
+timeout_s = 30
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" search "foo" --no-vector 2>&1; echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["foo", "src/lib.rs", "命中", "结果"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic"]

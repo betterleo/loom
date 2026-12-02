@@ -1,0 +1,27 @@
+id = "trust_rules_path"
+name = "FR-51 路径白名单规则"
+requirement_ids = ["FR-51"]
+tags = ["trust"]
+
+# FR-51: trust file-writes are bounded by a path whitelist, and the rules are
+# inspectable deterministically.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L1 trust show 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The permission view exposes the command whitelist (the path/command allowlist
+# surface of FR-51) deterministically.
+[[asserts]]
+kind = "contains"
+value = "命令白名单"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

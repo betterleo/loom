@@ -1,0 +1,56 @@
+id = "checkpoint_created"
+name = "FR-47 写步骤前创建 git 检查点"
+requirement_ids = ["FR-47"]
+tags = ["run", "checkpoint"]
+
+# FR-47: a non-idempotent write step must run behind a git checkpoint. The run
+# must report the refs/loom checkpoint ref (the rollback anchor) on completion.
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t && echo x > a.rs && git add -A && git commit -qm init && echo git-ready
+'''
+timeout_s = 10
+
+[[steps]]
+kind = "write"
+path = "plan.json"
+content = '''
+{ "id": "p-cp", "task": "t", "created_at": "2026-01-01T00:00:00Z", "confirmed": true,
+  "steps": [ { "id": "s1", "goal": "改 a.rs", "files": ["a.rs"], "verify": ["true"], "writes": true, "idempotent": false } ] }
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"已改写 a.rs。","prompt_tokens":20,"completion_tokens":10,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p .home
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11571 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11571/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$(HOME="$PWD/.home" "$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11571/v1 --model mock --trust L1 run --plan "$PWD/plan.json" -y 2>&1)
+RC=$?
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo "$OUT" | tail -6
+echo rc=$RC
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The checkpoint ref is the rollback anchor; it must be reported on completion.
+[[asserts]]
+kind = "any_contains"
+value = ["refs/loom", "1 步完成"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic", "不是 git 仓库"]

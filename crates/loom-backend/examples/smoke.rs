@@ -35,17 +35,21 @@ async fn main() -> anyhow::Result<()> {
                 let Some(first) = models.first() else { continue };
                 let env_key = match b.kind() {
                     loom_backend::BackendKind::Ollama => "LOOM_SMOKE_MODEL",
-                    loom_backend::BackendKind::OpenAiCompat => "LOOM_OMLX_MODEL",
+                    loom_backend::BackendKind::OpenAiCompat | loom_backend::BackendKind::Mock => {
+                        "LOOM_OMLX_MODEL"
+                    }
                 };
                 let model = std::env::var(env_key).unwrap_or_else(|_| {
                     match b.kind() {
                         loom_backend::BackendKind::Ollama => first.name.clone(),
-                        loom_backend::BackendKind::OpenAiCompat => models
-                            .iter()
-                            .find(|m| m.name.contains("Coder"))
-                            .or_else(|| models.iter().find(|m| m.family.as_deref() == Some("llm")))
-                            .map(|m| m.name.clone())
-                            .unwrap_or_else(|| first.name.clone()),
+                        loom_backend::BackendKind::OpenAiCompat | loom_backend::BackendKind::Mock => {
+                            models
+                                .iter()
+                                .find(|m| m.name.contains("Coder"))
+                                .or_else(|| models.iter().find(|m| m.family.as_deref() == Some("llm")))
+                                .map(|m| m.name.clone())
+                                .unwrap_or_else(|| first.name.clone())
+                        }
                     }
                 });
                 println!("选用模型: {model}");

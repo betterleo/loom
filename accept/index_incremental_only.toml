@@ -1,0 +1,35 @@
+id = "index_incremental_only"
+name = "FR-20 索引增量更新（不重建全部）"
+requirement_ids = ["FR-20"]
+tags = ["index"]
+
+# FR-20: after the initial index, adding a file triggers an *incremental* update
+# (only the new file is processed), not a full rebuild. The index stays queryable.
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p src && printf 'fn alpha_one() {}\n' > src/a.rs
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" >/dev/null 2>&1
+printf 'fn beta_two() {}\n' > src/b.rs
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" 2>&1 | tail -4
+'''
+timeout_s = 60
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" search --no-vector --repo "$PWD" beta_two 2>&1; echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "beta_two"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic"]

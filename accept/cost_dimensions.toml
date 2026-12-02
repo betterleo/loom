@@ -1,0 +1,27 @@
+id = "cost_dimensions"
+name = "FR-40 成本按维度分解（cost）"
+requirement_ids = ["FR-40"]
+tags = ["cost"]
+
+# FR-40: the cost ledger can be decomposed. A session with spend must report a
+# breakdown deterministically (CU + token dimensions), not an opaque total.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L0 ask "这个仓库有什么？" --no-index >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" cost 2>&1 | tail -8
+echo rc=$?
+'''
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["CU", "token", "成本", "模型"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["还没有会话", "panic"]

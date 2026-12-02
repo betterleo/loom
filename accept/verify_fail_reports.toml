@@ -1,0 +1,55 @@
+id = "verify_fail_reports"
+name = "FR-33 步骤验证失败可报告"
+requirement_ids = ["FR-33"]
+tags = ["run", "mock"]
+
+# FR-33: when a step's verification fails, the runner reports it (and does not
+# silently mark the step done). A step whose verify command exits non-zero must
+# surface a failure, not a silent success.
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t && echo x > a.rs && git add -A && git commit -qm init && echo git-ready
+'''
+timeout_s = 10
+
+[[steps]]
+kind = "write"
+path = "plan.json"
+content = '''
+{ "id": "p-vfail", "task": "t", "created_at": "2026-01-01T00:00:00Z", "confirmed": true,
+  "steps": [ { "id": "s1", "goal": "改 a.rs", "files": ["a.rs"], "verify": ["false"], "writes": true, "idempotent": false } ] }
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"已改写。","prompt_tokens":20,"completion_tokens":10,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11551 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11551/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11551/v1 --model mock --trust L1 run --plan "$PWD/plan.json" -y 2>&1)
+RC=$?
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo "$OUT" | tail -8
+echo rc=$RC
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["验证", "失败", "verify", "未通过"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "不是 git 仓库"]

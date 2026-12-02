@@ -1,0 +1,28 @@
+id = "cost_ledger"
+name = "FR-61 成本账本按维度累计"
+requirement_ids = ["FR-61"]
+tags = ["cost"]
+
+# FR-61: the cost ledger accumulates spend and can be queried. `cost` must
+# render a decomposition deterministically (a fresh session shows zeroed rows,
+# which is itself the contract).
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" cost 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# A fresh repo (no sessions) reports no cost — that explicit empty state is the
+# contract; it must not error or fall back to a backend call.
+[[asserts]]
+kind = "any_contains"
+value = ["还没有会话", "成本", "0.00"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic", "这个仓库还没有会话。"]

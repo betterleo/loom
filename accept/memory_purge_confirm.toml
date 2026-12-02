@@ -1,0 +1,36 @@
+id = "memory_purge_confirm"
+name = "FR-23 记忆清空需二次确认"
+requirement_ids = ["FR-23"]
+tags = ["memory"]
+
+# FR-23: purging a scope is destructive and requires confirmation. Without --force
+# and non-interactively, the purge must be refused (用户取消清空), not silently
+# deleting; with --force it must clear. The refusal is the safety contract.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory add "待清空 zx" >/dev/null 2>&1
+REF=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" memory purge 2>&1 | grep -q "用户取消清空" && echo NOFORCE_REFUSED || echo NOFORCE_NOT)
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory purge --force 2>&1 | grep -q "已清除" && echo FORCE_CLEARED || echo FORCE_NOT
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory list 2>&1 | tail -1
+echo "verdict $REF"
+echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# Non-interactive no-force purge is refused; --force clears; then the list is empty.
+[[asserts]]
+kind = "contains"
+value = "NOFORCE_REFUSED"
+
+[[asserts]]
+kind = "contains"
+value = "FORCE_CLEARED"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

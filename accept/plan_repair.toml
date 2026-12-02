@@ -1,0 +1,40 @@
+id = "plan_repair"
+name = "FR-18 畸形计划自动修复（mock）"
+requirement_ids = ["FR-18"]
+tags = ["plan", "mock"]
+
+# FR-18: the planner gives a malformed plan first, then one repaired turn. The
+# scripted backend returns exactly [invalid, valid]; loom must transparently
+# repair and surface a usable draft (repaired: true), never a guessed plan.
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"不是 JSON，是散文解释。","prompt_tokens":40,"completion_tokens":20,"finish_reason":"stop"},{"content":"{\"steps\":[{\"goal\":\"修好\",\"files\":[\"a.rs\"],\"verify\":[\"true\"]}]}","prompt_tokens":50,"completion_tokens":25,"finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11502 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 30); do curl -sf http://127.0.0.1:11502/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11502/v1 --model mock --trust L1 plan "修好" 2>&1
+RC=$?
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+echo rc=$RC
+'''
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The repaired plan must be present, and the repair must be surfaced.
+[[asserts]]
+kind = "contains"
+value = "已自动修复"
+
+[[asserts]]
+kind = "contains"
+value = "修好"

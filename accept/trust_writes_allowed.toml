@@ -1,0 +1,32 @@
+id = "trust_writes_allowed"
+name = "FR-50 信任分级决定写/执行许可"
+requirement_ids = ["FR-50"]
+tags = ["trust"]
+
+# FR-50: trust level gates what the agent may do. A level change must be
+# reflected in the permission view deterministically.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L0 trust show 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L3 trust show 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["L0", "L3", "读", "写"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic", "thread"]

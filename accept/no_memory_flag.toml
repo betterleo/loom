@@ -1,0 +1,35 @@
+id = "no_memory_flag"
+name = "FR-24 记忆 JSON 输出形态（--json）"
+requirement_ids = ["FR-24"]
+tags = ["memory"]
+
+# FR-24 ships the memory's output forms; the --json shape is the deterministic
+# half (the single-run --no-memory flag is the deferred remainder). A populated
+# memory must serialize to valid JSON with the entry's fields intact, and the
+# plain form must show the same content — same data, two renderings.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory add "哨兵记忆 zx42" >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --json memory list 2>&1 | head -8
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" memory list 2>&1 | head -4
+echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The JSON form must carry the entry, and the plain form must show the content.
+[[asserts]]
+kind = "contains"
+value = "哨兵记忆 zx42"
+
+[[asserts]]
+kind = "contains"
+value = "project"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端", "panic"]

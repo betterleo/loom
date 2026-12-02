@@ -1,0 +1,34 @@
+id = "search_json"
+name = "FR-42 检索结构化输出（search --json）"
+requirement_ids = ["FR-42"]
+tags = ["search"]
+
+# FR-42: search supports machine-readable output. --json must emit parseable
+# JSON carrying the hit; a miss must be an explicit empty structure, not an
+# error or prose.
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p src && printf 'fn search_json_target_m3() {}\n' > src/lib.rs
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" search --no-vector --json --repo "$PWD" search_json_target_m3 2>&1 | head -8
+echo rc=$?
+'''
+timeout_s = 40
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The JSON must carry the symbol; it must look like JSON (braces/quotes), not prose.
+[[asserts]]
+kind = "contains"
+value = "search_json_target_m3"
+
+[[asserts]]
+kind = "any_contains"
+value = ["{", "\""]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "thread '"]

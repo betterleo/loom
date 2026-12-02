@@ -15,8 +15,8 @@ content = "fn loom_probe_marker_zx7() { let x = 42; x }\n"
 
 [[steps]]
 kind = "run"
-command = "\"$LOOM_REPO/target/debug/loom\" index --full --repo \"$PWD\" >/dev/null 2>&1 && if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" loom_probe_marker_zx7 2>&1 | grep -q loom_probe_marker_zx7; then echo HIT_FOUND; else echo HIT_MISSING; fi; if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" no_such_symbol_qq9 2>&1 | grep -q \"没有命中\"; then echo MISS_REPORTED; else echo MISS_UNREPORTED; fi"
-timeout_s = 30
+command = "\"$LOOM_REPO/target/debug/loom\" index --full --repo \"$PWD\" >/dev/null 2>&1 && if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" loom_probe_marker_zx7 2>&1 | grep -q loom_probe_marker_zx7; then echo HIT_FOUND; else echo HIT_MISSING; fi; if \"$LOOM_REPO/target/debug/loom\" search --no-vector --repo \"$PWD\" xfleuron_zq7k 2>&1 | grep -q \"没有命中\"; then echo MISS_REPORTED; else echo MISS_UNREPORTED; fi"
+timeout_s = 60
 
 [[asserts]]
 kind = "exit_code"

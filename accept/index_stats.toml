@@ -1,0 +1,36 @@
+id = "index_stats"
+name = "FR-16 索引统计（--stats）"
+requirement_ids = ["FR-16"]
+tags = ["index"]
+
+# FR-16: index statistics are queryable and reflect the indexed tree. The workdir
+# may be seeded from the repo, so the assert anchors on the table structure
+# (文件/符号/引用 rows always present) plus a marker symbol that must be hit —
+# never on an absolute count that depends on the seed.
+[[steps]]
+kind = "run"
+command = '''
+mkdir -p src && printf 'fn idx_stat_marker_q8() {}\n' > src/lib.rs
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" index --stats --repo "$PWD" 2>&1
+"$LOOM_REPO/target/debug/loom" search --no-vector --repo "$PWD" idx_stat_marker_q8 2>&1 | grep -q idx_stat_marker_q8 && echo MARKER_INDEXED || echo MARKER_MISSING
+echo rc=$?
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The stats table always renders these rows.
+[[asserts]]
+kind = "contains"
+value = "符号"
+
+[[asserts]]
+kind = "contains"
+value = "MARKER_INDEXED"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic", "无法连接后端"]

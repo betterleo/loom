@@ -1,0 +1,40 @@
+id = "plan_unconfirmed_rejected"
+name = "FR-31 未确认计划不可执行"
+requirement_ids = ["FR-31"]
+tags = ["run"]
+
+# FR-31: a plan that exists but has not been confirmed is rejected at the
+# gate, with an actionable hint — never executed silently.
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t && echo x > a.rs && git add -A && git commit -qm init && echo git-ready
+'''
+timeout_s = 10
+
+[[steps]]
+kind = "write"
+path = "plan.json"
+content = '''
+{ "id": "p-unconf", "task": "t", "created_at": "2026-01-01T00:00:00Z", "confirmed": false,
+  "steps": [ { "id": "s1", "goal": "改 a.rs", "files": ["a.rs"], "verify": ["true"] } ] }
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L1 run --plan "$PWD/plan.json" 2>&1; echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["尚未确认", "确认", "未确认"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["不是 git 仓库", "panic"]

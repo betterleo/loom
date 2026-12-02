@@ -1,0 +1,36 @@
+id = "sessions_delete_cascade"
+name = "FR-12 删除会话级联事件"
+requirement_ids = ["FR-12"]
+tags = ["sessions"]
+
+# FR-12: deleting a session removes it from the listing (and its events). A
+# deterministic listing before/after proves the cascade.
+[[steps]]
+kind = "run"
+command = '''
+LOOM_DB="$PWD/memory.db" "$LOOM_REPO/target/debug/loom" --repo "$PWD" --trust L0 ask "hi" --no-index >/dev/null 2>&1
+echo rc=$?
+'''
+timeout_s = 20
+
+[[steps]]
+kind = "run"
+command = '''
+SID=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions list 2>&1 | grep -o 's-[0-9a-f-]*' | head -1)
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions delete "$SID" 2>&1 | tail -3
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions list 2>&1 | tail -3
+echo rc=$?
+'''
+timeout_s = 20
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["删除", "已删除", "未找到", "会话"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["panic"]

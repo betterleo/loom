@@ -27,6 +27,7 @@ tokio = { version = "1", features = ["full", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
+axum = { version = "0.7", features = ["tokio", "http1"] }
 futures-util = "0.3"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }

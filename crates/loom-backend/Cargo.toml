@@ -20,6 +20,8 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 async-trait = { workspace = true }
 reqwest = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
 futures-util = { workspace = true }
 bytes = { workspace = true }
 async-stream = "0.3"

@@ -330,6 +330,7 @@ fn build_backend(settings: &Settings, opts: &Options) -> LoomResult<Arc<dyn Chat
         .unwrap_or_else(|| match kind {
             BackendKind::Ollama => "http://127.0.0.1:11434".into(),
             BackendKind::OpenAiCompat => "http://127.0.0.1:8100/v1".into(),
+            BackendKind::Mock => "http://127.0.0.1:11435/v1".into(),
         });
     let api_key = opts
         .api_key
@@ -340,6 +341,7 @@ fn build_backend(settings: &Settings, opts: &Options) -> LoomResult<Arc<dyn Chat
     let mut cfg = match kind {
         BackendKind::Ollama => BackendConfig::ollama(),
         BackendKind::OpenAiCompat => BackendConfig::omlx(),
+        BackendKind::Mock => BackendConfig::mock(),
     };
     cfg.base_url = base_url.trim_end_matches('/').to_string();
     cfg.api_key = api_key;

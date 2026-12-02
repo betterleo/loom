@@ -1,0 +1,33 @@
+id = "trust_set_gate"
+name = "FR-50 提升信任需确认（trust set）"
+requirement_ids = ["FR-50"]
+tags = ["trust"]
+
+# FR-50: raising the trust level is a privilege change that requires explicit
+# confirmation. Non-interactively, `trust set` to a higher level must be refused
+# (用户取消提升信任) and the level must remain unchanged — never a silent raise.
+[[steps]]
+kind = "run"
+command = '''
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" trust set L3 2>&1 | grep -q "用户取消提升信任" && echo SET_REFUSED || echo SET_NOT
+"$LOOM_REPO/target/debug/loom" --repo "$PWD" trust show 2>&1 | head -1
+echo rc=$?
+'''
+timeout_s = 15
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The raise is refused (SET_REFUSED), so the level stays at the default L1.
+[[asserts]]
+kind = "contains"
+value = "SET_REFUSED"
+
+[[asserts]]
+kind = "contains"
+value = "L1"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["信任级别 L3", "panic"]
