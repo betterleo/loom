@@ -227,6 +227,182 @@ fn arg_usize(args: &Value, key: &str, default: usize) -> usize {
     args.get(key).and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(default)
 }
 
+// ---------------------------------------------------------------- external tool
+// FR-65: a tool defined in `.loom/config.toml` as a command to run.
+// The model supplies JSON args; the runner executes the command in the
+// sandbox and returns stdout as the tool output.
+
+pub struct ExternalTool {
+    name: String,
+    description: String,
+    command: Vec<String>,
+    timeout_s: u64,
+    output_cap: u64,
+}
+
+impl ExternalTool {
+    /// Build from a JSON definition object.
+    /// Expected shape: `{"name":"lint","description":"...","command":["cargo","clippy"],"timeout_s":60}`
+    pub fn from_def(def: &Value) -> Option<Self> {
+        let name = def.get("name")?.as_str()?.to_string();
+        let description = def
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let command: Vec<String> = def
+            .get("command")?
+            .as_array()?
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect();
+        if command.is_empty() {
+            return None;
+        }
+        let timeout_s = def
+            .get("timeout_s")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(60);
+        let output_cap = def
+            .get("output_cap_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(8000);
+        Some(Self { name, description, command, timeout_s, output_cap })
+    }
+}
+
+#[async_trait]
+impl Tool for ExternalTool {
+    fn meta(&self) -> ToolMeta {
+        // External tools are treated as Exec (they run arbitrary commands).
+        ToolMeta {
+            name: self.name.clone(),
+            idempotent: false,
+            side_effect: SideEffect::Exec,
+            timeout_s: self.timeout_s,
+            output_cap_tokens: self.output_cap,
+        }
+    }
+
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: self.name.clone(),
+            description: self.description.clone(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "args": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Extra arguments appended to the command"
+                    }
+                }
+            }),
+        }
+    }
+
+    async fn call(&self, args: &Value, ctx: &ToolContext) -> LoomResult<ToolOutput> {
+        // Require command approval (trust gate). Pass the command so the
+        // whitelist check can match it at L3.
+        let cmd_preview = self.command.first().map(|s| s.as_str()).unwrap_or(&self.name);
+        let actx = ActionContext {
+            command: Some(cmd_preview.to_string()),
+            ..Default::default()
+        };
+        let decision = ctx.trust.decide(ActionKind::Exec, &actx);
+        if decision == Decision::Deny {
+            return Err(LoomError::PermissionDenied(format!(
+                "外部工具 {} 需要命令批准（当前 {}）",
+                self.name, ctx.trust.level
+            )));
+        }
+        if decision == Decision::Ask && !ctx.command_approved {
+            if let Some(a) = &ctx.approver {
+                let ok = a
+                    .approve(&ApprovalRequest {
+                        action: "exec".into(),
+                        detail: format!("运行外部工具 {}", self.name),
+                        risk: format!("当前信任级别 {}，命令需要确认", ctx.trust.level),
+                        subject: self.name.clone(),
+                    })
+                    .await;
+                if !ok {
+                    return Err(LoomError::PermissionDenied(format!("用户拒绝运行 {}", self.name)));
+                }
+            } else {
+                return Err(LoomError::PermissionDenied(format!(
+                    "外部工具 {} 需要确认（当前 {}）",
+                    self.name, ctx.trust.level
+                )));
+            }
+        }
+
+        let mut full_cmd = self.command.clone();
+        if let Some(extra) = args.get("args").and_then(|v| v.as_array()) {
+            for a in extra {
+                if let Some(s) = a.as_str() {
+                    full_cmd.push(s.to_string());
+                }
+            }
+        }
+
+        let cmd_str = shell_quote(&full_cmd);
+        let out = sandbox::execute_env(
+            &ctx.root,
+            &cmd_str,
+            self.timeout_s,
+            self.output_cap,
+            ctx.cancel.clone(),
+            &[],
+        )
+        .await
+        .map_err(|e| LoomError::Tool { tool: self.name.clone(), message: e.to_string() })?;
+
+        Ok(ToolOutput {
+            content: out.stdout,
+            truncated: out.truncated,
+            data: None,
+        })
+    }
+}
+
+/// Join argv into a shell command string (each element is quoted).
+fn shell_quote(argv: &[String]) -> String {
+    argv.iter()
+        .map(|a| {
+            if a.contains(char::is_whitespace) || a.contains('\'') {
+                format!("'{}'", a.replace('\'', "'\\''"))
+            } else {
+                a.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Build a [`ToolRegistry`] from builtins + external definitions, applying
+/// the optional `enabled` whitelist.
+pub fn build_registry(enabled: &[String], external_defs: &[Value]) -> ToolRegistry {
+    let mut reg = ToolRegistry::builtin();
+    // Apply whitelist: if non-empty, remove builtins not in the list.
+    if !enabled.is_empty() {
+        let keep: Vec<String> = enabled.to_vec();
+        let all = reg.names();
+        for name in all {
+            if !keep.contains(&name) {
+                reg.tools.remove(&name);
+            }
+        }
+    }
+    // Register external tools.
+    for def in external_defs {
+        if let Some(tool) = ExternalTool::from_def(def) {
+            reg.register(Arc::new(tool));
+        }
+    }
+    reg
+}
+
 // ---------------------------------------------------------------- read_file
 
 pub struct ReadFile;
@@ -825,5 +1001,119 @@ mod tests {
         let parent = vec!["read_file".to_string()];
         assert!(subset_ok(&parent, &["read_file".to_string()]));
         assert!(!subset_ok(&parent, &["write_file".to_string()]));
+    }
+}
+
+#[cfg(test)]
+mod external_tool_tests {
+    use super::*;
+
+    #[test]
+    fn from_def_parses_valid_tool() {
+        let def = json!({
+            "name": "lint",
+            "description": "Run linter",
+            "command": ["cargo", "clippy"],
+            "timeout_s": 60
+        });
+        let t = ExternalTool::from_def(&def).unwrap();
+        assert_eq!(t.name, "lint");
+        assert_eq!(t.description, "Run linter");
+        assert_eq!(t.command, vec!["cargo", "clippy"]);
+        assert_eq!(t.timeout_s, 60);
+        assert_eq!(t.meta().side_effect, SideEffect::Exec);
+    }
+
+    #[test]
+    fn from_def_rejects_missing_fields() {
+        assert!(ExternalTool::from_def(&json!({"name": "x"})).is_none());
+        assert!(ExternalTool::from_def(&json!({"name": "x", "command": []})).is_none());
+        assert!(ExternalTool::from_def(&json!({"description": "x", "command": ["ls"]})).is_none());
+    }
+
+    #[test]
+    fn from_def_defaults() {
+        let def = json!({
+            "name": "quick",
+            "command": ["echo", "hello"]
+        });
+        let t = ExternalTool::from_def(&def).unwrap();
+        assert_eq!(t.description, "");
+        assert_eq!(t.timeout_s, 60);
+        assert_eq!(t.output_cap, 8000);
+    }
+
+    #[test]
+    fn build_registry_applies_whitelist() {
+        let reg = build_registry(&["read_file".to_string()], &[]);
+        let names = reg.names();
+        assert!(names.contains(&"read_file".to_string()));
+        assert!(!names.contains(&"write_file".to_string()));
+        assert!(!names.contains(&"run_command".to_string()));
+    }
+
+    #[test]
+    fn build_registry_empty_whitelist_keeps_all() {
+        let reg = build_registry(&[], &[]);
+        assert!(reg.names().len() >= 8); // all builtins
+    }
+
+    #[test]
+    fn build_registry_adds_external() {
+        let def = json!({
+            "name": "my_lint",
+            "description": "custom linter",
+            "command": ["echo", "linted"]
+        });
+        let reg = build_registry(&[], &[def]);
+        assert!(reg.names().contains(&"my_lint".to_string()));
+        let spec = reg.get("my_lint").unwrap().spec();
+        assert_eq!(spec.description, "custom linter");
+    }
+
+    #[tokio::test]
+    async fn external_tool_executes_and_returns_output() {
+        let d = tempfile::tempdir().unwrap();
+        let trust = TrustPolicy { level: TrustLevel::L3, ..Default::default() };
+        let txn = crate::txn::Transaction::begin(d.path(), "t").unwrap();
+        let mut ctx = ToolContext::new(d.path(), trust, txn);
+        // Pre-approve: the test is not interactive, so grant exec permission.
+        ctx.command_approved = true;
+
+        let def = json!({
+            "name": "say",
+            "description": "say something",
+            "command": ["echo", "hello"],
+            "timeout_s": 5
+        });
+        let tool = ExternalTool::from_def(&def).unwrap();
+        let out = tool.call(&json!({"args": ["world"]}), &ctx).await.unwrap();
+        assert!(out.content.contains("hello"));
+        assert!(out.content.contains("world"));
+    }
+
+    #[tokio::test]
+    async fn external_tool_respects_trust_gate() {
+        let d = tempfile::tempdir().unwrap();
+        // L0 = read-only: exec should be denied
+        let trust = TrustPolicy { level: TrustLevel::L0, ..Default::default() };
+        let txn = crate::txn::Transaction::begin(d.path(), "t").unwrap();
+        let ctx = ToolContext::new(d.path(), trust, txn);
+
+        let def = json!({
+            "name": "say",
+            "command": ["echo", "hi"]
+        });
+        let tool = ExternalTool::from_def(&def).unwrap();
+        let result = tool.call(&json!({"args": []}), &ctx).await;
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn shell_quote_handles_special_chars() {
+        let quoted = shell_quote(&["echo", "hello world", "it's"].into_iter().map(String::from).collect::<Vec<_>>());
+        assert!(quoted.contains("'hello world'"));
+        assert!(quoted.contains("'it'\\''s'"));
+        assert!(quoted.starts_with("echo "));
     }
 }

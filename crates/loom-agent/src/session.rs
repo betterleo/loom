@@ -45,6 +45,10 @@ pub struct AgentConfig {
     /// System prompt for context assembly. Defaults to the full agent prompt;
     /// the `ask` path overrides with a tool-less variant.
     pub system_prompt: String,
+    /// FR-65: tool whitelist (empty = all builtins).
+    pub tools_enabled: Vec<String>,
+    /// FR-65: external tool JSON definitions.
+    pub tools_external: Vec<serde_json::Value>,
 }
 
 impl Default for AgentConfig {
@@ -59,6 +63,8 @@ impl Default for AgentConfig {
             ratios: ContextRatios::default(),
             budget_cu: 200.0,
             system_prompt: crate::worker::default_system_prompt(),
+            tools_enabled: vec![],
+            tools_external: vec![],
         }
     }
 }
@@ -513,6 +519,13 @@ impl Agent {
             .with_events(EventSink::new(self.db.clone(), session.clone()))
             .with_cancel(cancel.clone())
             .with_limits(self.cfg.num_ctx, self.cfg.max_tool_iterations);
+
+        // FR-65: apply tool whitelist + external tool definitions from config.
+        let registry = loom_exec::tools::build_registry(
+            &self.cfg.tools_enabled,
+            &self.cfg.tools_external,
+        );
+        let worker = worker.with_tools(registry);
 
         let outcomes = runner.run_plan(plan, &worker, progress).await?;
         Ok(RunReport {

@@ -6,7 +6,8 @@
 //! - 每条延期必须带可核查的理由（SRS 章节 / 评审决议），不允许"以后再说"。
 //! - 销账：实现落地并有用例覆盖后，把条目从 `DEFERRED` 移除即可，分母自动扩大。
 
-/// SRS V1.1 全量 78 项（68 FR + 10 NFR）的静态清单。
+/// SRS V1.2 全量 83 项（73 FR + 10 NFR）的静态清单。
+/// FR-69..73 为 v1.2 新增（MCP 客户端、技能注入、挂点、通信协议、浏览器工具）。
 pub static TRACKED: &[&str] = &[
     "FR-01", "FR-02", "FR-03", "FR-04", "FR-05", "FR-06", "FR-07", "FR-08",
     "FR-09", "FR-10", "FR-11", "FR-12", "FR-13", "FR-14", "FR-15", "FR-16",
@@ -17,6 +18,8 @@ pub static TRACKED: &[&str] = &[
     "FR-49", "FR-50", "FR-51", "FR-52", "FR-53", "FR-54", "FR-55", "FR-56",
     "FR-57", "FR-58", "FR-59", "FR-60", "FR-61", "FR-62", "FR-63", "FR-64",
     "FR-65", "FR-66", "FR-67", "FR-68",
+    // v1.2 新增：
+    "FR-69", "FR-70", "FR-71", "FR-72", "FR-73",
     "NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05", "NFR-06", "NFR-07",
     "NFR-08", "NFR-09", "NFR-10",
 ];
@@ -53,6 +56,12 @@ pub static DEFERRED: &[(&str, &str)] = &[
         "技能按需注入。同 FR-65，SRS 3.12 节 P1 顺延",
     ),
     ("FR-67", "四个挂点。SRS 3.12 节标注 P2，v1 交付不承诺"),
+    // v1.2 新增需求（SRS 3.12 节扩展）：
+    ("FR-69", "MCP 客户端（stdio/HTTP 双传输）。v1.2 核心能力扩展，v1 不承诺"),
+    ("FR-70", "技能按需注入（.loom/skills/*.md → 匹配 → 系统提示词）。v1.2 核心能力扩展"),
+    ("FR-71", "挂点系统（before_plan/after_step/before_verify/on_complete 回调注册）。v1.2 架构扩展"),
+    ("FR-72", "Agent 间通信协议（结构化消息 + 事件总线 + 请求-响应 RPC）。v1.2 架构扩展"),
+    ("FR-73", "浏览器自动化工具（CDP/Playwright：navigate/click/screenshot）。v1.2 Runtime 扩展"),
     // —— 功能已实现、其可量化性能/统计指标顺延 M5 基准专项 ——
     // 与 tracked_exceptions.rs 的 BENCHMARK_ONLY 列表互为镜像（测试强约束）。
     ("FR-04", "后端探测逻辑已实现；其可量化指标随 M5 基准专项销账"),
@@ -101,17 +110,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_is_78() {
-        assert_eq!(TRACKED.len(), 78);
+    fn full_is_83() {
+        assert_eq!(TRACKED.len(), 83);
         assert!(TRACKED.contains(&"FR-01"));
         assert!(TRACKED.contains(&"FR-68"));
+        assert!(TRACKED.contains(&"FR-73"));
         assert!(TRACKED.contains(&"NFR-10"));
     }
 
     #[test]
     fn tracked_excludes_deferred() {
         let t = tracked();
-        assert_eq!(t.len(), 78 - DEFERRED.len());
+        assert_eq!(t.len(), 83 - DEFERRED.len());
         for (id, _) in DEFERRED {
             assert!(!t.contains(id), "{id} 既在分母又延期");
         }

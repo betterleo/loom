@@ -148,6 +148,20 @@ pub struct ModelsConfig {
     pub embed: Option<String>,
 }
 
+/// FR-65: external tool registration. Each entry names a tool and its
+/// transport; the runner builds a [`ToolRegistry`] from builtins + these.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ToolConfig {
+    /// Tool names to expose to the agent (default: all builtins).
+    /// An empty list means "all builtins"; a non-empty list is a whitelist.
+    #[serde(default)]
+    pub enabled: Vec<String>,
+    /// External tool definitions. Each is a JSON object with `name`,
+    /// `description`, `command` (argv), `timeout_s`.
+    #[serde(default)]
+    pub external: Vec<Value>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -178,6 +192,8 @@ pub struct Config {
     pub limits: LimitsConfig,
     #[serde(default)]
     pub models: ModelsConfig,
+    #[serde(default)]
+    pub tools: ToolConfig,
 }
 
 /// Concrete, fully-resolved settings. Every consumer reads this, never `Config`.
@@ -215,6 +231,8 @@ pub struct Settings {
     pub checkpoint_retain: usize,
     pub context_load_ratio: f64,
     pub models: ModelsConfig,
+    pub tools_enabled: Vec<String>,
+    pub tools_external: Vec<Value>,
     pub provenance: BTreeMap<String, ConfigSource>,
 }
 
@@ -431,6 +449,15 @@ fn env_layer() -> Option<Value> {
     if let Ok(v) = std::env::var("LOOM_EMBED_MODEL") {
         put("embed.model", Value::String(v));
     }
+    if let Ok(v) = std::env::var("LOOM_TOOLS") {
+        put("tools.enabled", Value::Array(split_csv(&v)));
+    }
+    if let Ok(v) = std::env::var("LOOM_TOOLS_EXTERNAL") {
+        // JSON array of external tool definitions
+        if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&v) {
+            put("tools.external", Value::Array(arr));
+        }
+    }
     if m.is_empty() {
         None
     } else {
@@ -498,6 +525,8 @@ impl Settings {
             checkpoint_retain: c.limits.checkpoint_retain.unwrap_or(10),
             context_load_ratio: c.limits.context_load_ratio.unwrap_or(0.6),
             models: c.models,
+            tools_enabled: c.tools.enabled,
+            tools_external: c.tools.external,
             provenance,
         }
     }

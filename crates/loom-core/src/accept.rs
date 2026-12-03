@@ -289,9 +289,10 @@ pub fn all_requirement_ids() -> Vec<String> {
         .collect()
 }
 
-/// The complete v1.1 inventory (68 FR + 10 NFR), including deferred items.
+/// The complete v1.2 inventory (73 FR + 10 NFR), including deferred items.
+/// FR-69..73 are v1.2 additions (MCP, Skill, hooks, comm, browser).
 pub fn full_requirement_ids() -> Vec<String> {
-    let mut v: Vec<String> = (1..=68).map(|i| format!("FR-{i:02}")).collect();
+    let mut v: Vec<String> = (1..=73).map(|i| format!("FR-{i:02}")).collect();
     v.extend((1..=10).map(|i| format!("NFR-{i:02}")));
     v
 }
@@ -368,10 +369,10 @@ value = 0
     }
 
     #[test]
-    fn requirement_inventory_is_78_items() {
-        assert_eq!(full_requirement_ids().len(), 78);
+    fn requirement_inventory_is_83_items() {
+        assert_eq!(full_requirement_ids().len(), 83);
         // No exceptions registered in this crate: the gate denominator is
         // the full inventory until loom-accept narrows it.
-        assert_eq!(all_requirement_ids().len(), 78);
+        assert_eq!(all_requirement_ids().len(), 83);
     }
 }

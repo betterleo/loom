@@ -147,6 +147,8 @@ impl Ctx {
             ratios: self.settings.ratios,
             budget_cu: self.settings.budget.limit,
             system_prompt: loom_agent::worker::default_system_prompt(),
+            tools_enabled: self.settings.tools_enabled.clone(),
+            tools_external: self.settings.tools_external.clone(),
         };
         let mut agent = Agent::new(
             self.backend.clone(),

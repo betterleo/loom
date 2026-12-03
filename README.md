@@ -139,6 +139,11 @@ cargo build                                  # 产物在 target/debug/loom
 | FR-45 / FR-46 并行会话 | 会话目录按 id 隔离、并行运行互不干扰已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-48 记忆注入 | 检索 + 20% 预算注入（每条可溯源到会话/步骤）已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-65/66/67 扩展 | 未实现 | M3 范围为信任/审计/追溯；SRS 3.12 节 P1/P2 顺延（`tracked.rs`）。FR-65 外部工具、FR-66 技能按需注入、FR-67 挂点 |
+| FR-69 MCP 客户端 | 未实现 | v1.2 核心能力：MCP stdio/HTTP 双传输，接入任意 MCP 工具服务器 |
+| FR-70 技能注入 | 未实现 | v1.2 核心能力：`.loom/skills/*.md` 加载 → 任务匹配 → 系统提示词注入 |
+| FR-71 挂点系统 | 未实现 | v1.2 架构：`before_plan`/`after_step`/`before_verify`/`on_complete` 回调注册 |
+| FR-72 通信协议 | 未实现 | v1.2 架构：Agent 间结构化消息 + 事件总线 + 请求-响应 RPC |
+| FR-73 浏览器工具 | 未实现 | v1.2 Runtime：CDP/Playwright 驱动的 navigate/click/screenshot 工具 |
 | FR-64 env 层 | 覆盖 `LOOM_MODEL/BACKEND/URL/API_KEY/TRUST/MEMORY_*/REMOTE_*/EMBED_*`；`cost.budget` 的 env 注入未做 | CLI 层与配置文件层完整；env 层按高频键覆盖 |
 | 非 git 目录 | 拒绝写步骤（可撤销无保证），`--allow-non-git` 显式放宽 | 可撤销优先于自动化 |
 | 需求覆盖 vs 70% 闸门 | 59 条用例覆盖 49/49（100%）；闸门**通过** | 确定性用例（会话/索引/记忆/信任/成本/诊断）+ mock 后端 harness（计划/执行/流式）双路覆盖模型行为；性能 NFR（NFR-01..04）与 16 项"功能已实现、指标顺延"的 FR（FR-04、FR-06、FR-07、FR-10、FR-26、FR-32、FR-35、FR-36、FR-37、FR-38、FR-39、FR-43、FR-44、FR-45、FR-46、FR-48）延后 M5 基准（`tracked_exceptions.rs` 的 `BENCHMARK_ONLY`） |

@@ -347,7 +347,7 @@ mod tests {
     fn text_report_lists_uncovered_requirements() {
         let rep = report_with(CaseStatus::Pass);
         let text = render_text(&rep);
-        assert!(text.contains("需求覆盖：1/78"));
+        assert!(text.contains("需求覆盖：1/83"));
         assert!(text.contains("FR-02"));
         assert!(text.contains("证据"));
     }
