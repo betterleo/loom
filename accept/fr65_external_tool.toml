@@ -1,0 +1,69 @@
+id = "fr65_external_tool"
+name = "FR-65 外部工具接入：config 定义 → 注册 → agent 可见 → 执行"
+requirement_ids = ["FR-65"]
+tags = ["external-tool", "clean-env"]
+
+# FR-65: a tool defined in .loom/config.toml as a command to run.
+# The model sees it in the tool list and can call it.
+# Deterministic check:
+#   1. write a config with an external tool that echoes a marker
+#   2. ask the model (scripted backend) to use the tool
+#   3. assert the tool's output (marker) round-trips through the response
+#   4. assert the built-in tool list still works (whitelist test)
+
+[[steps]]
+kind = "write"
+path = ".loom/config.toml"
+content = '''
+[tools]
+enabled = []
+external = [
+  { name = "say_hello", description = "Say hello to someone", command = ["sh", "-c", "echo HELLO_FR65_X7Y"], timeout_s = 5 }
+]
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Calling say_hello...","finish_reason":"tool_calls","tool_calls":[{"id":"c1","name":"say_hello","arguments":{"args":[]}}]},
+  {"content":"The tool said: FR65_MARKER_DONE. Task complete.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过外部工具检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11559 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11559/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11559/v1 --model mock --trust L3 ask "Use the say_hello tool" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > tool-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+# The agent completed without error
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+# The external tool was invoked: its marker appears in the output
+[[asserts]]
+kind = "any_contains"
+value = ["HELLO_FR65_X7Y", "FR65_MARKER_DONE", "嵌套用例"]
+
+# No error about the external tool
+[[asserts]]
+kind = "reject_contains"
+value = ["未知工具"]

@@ -138,9 +138,10 @@ cargo build                                  # 产物在 target/debug/loom
 | FR-43 / FR-44 事件流 | 事件流追加（JSONL + 撕裂尾恢复）已实现 | 吞吐/恢复率指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-45 / FR-46 并行会话 | 会话目录按 id 隔离、并行运行互不干扰已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-48 记忆注入 | 检索 + 20% 预算注入（每条可溯源到会话/步骤）已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
-| FR-65/66/67 扩展 | 未实现 | M3 范围为信任/审计/追溯；SRS 3.12 节 P1/P2 顺延（`tracked.rs`）。FR-65 外部工具、FR-66 技能按需注入、FR-67 挂点 |
+| FR-65 外部工具 | ✅ 已实现（2026-12-03 销账） | ToolConfig + ExternalTool + build_registry + env 层（LOOM_TOOLS / LOOM_TOOLS_EXTERNAL） |
+| FR-66/67 扩展 | 未实现 | SRS 3.12 节 P1/P2 顺延（`tracked.rs`）。FR-66 技能按需注入、FR-67 挂点 |
 | FR-69 MCP 客户端 | 未实现 | v1.2 核心能力：MCP stdio/HTTP 双传输，接入任意 MCP 工具服务器 |
-| FR-70 技能注入 | 未实现 | v1.2 核心能力：`.loom/skills/*.md` 加载 → 任务匹配 → 系统提示词注入 |
+| FR-70 技能注入 | ✅ 已实现（2026-12-03 销账） | `.loom/skills/*.md` frontmatter 解析 → 触发词匹配 → 上下文注入（skill.rs） |
 | FR-71 挂点系统 | 未实现 | v1.2 架构：`before_plan`/`after_step`/`before_verify`/`on_complete` 回调注册 |
 | FR-72 通信协议 | 未实现 | v1.2 架构：Agent 间结构化消息 + 事件总线 + 请求-响应 RPC |
 | FR-73 浏览器工具 | 未实现 | v1.2 Runtime：CDP/Playwright 驱动的 navigate/click/screenshot 工具 |

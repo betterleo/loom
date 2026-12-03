@@ -12,6 +12,7 @@ pub mod indexer;
 pub mod parse;
 pub mod retrieve;
 pub mod rules;
+pub mod skill;
 pub mod store;
 
 pub use budget::{Assembled, Assembler, Segment};

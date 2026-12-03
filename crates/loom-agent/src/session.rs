@@ -49,6 +49,8 @@ pub struct AgentConfig {
     pub tools_enabled: Vec<String>,
     /// FR-65: external tool JSON definitions.
     pub tools_external: Vec<serde_json::Value>,
+    /// FR-70: loaded skills (from `.loom/skills/`).
+    pub skills: Vec<loom_context::skill::Skill>,
 }
 
 impl Default for AgentConfig {
@@ -65,6 +67,7 @@ impl Default for AgentConfig {
             system_prompt: crate::worker::default_system_prompt(),
             tools_enabled: vec![],
             tools_external: vec![],
+            skills: vec![],
         }
     }
 }
@@ -242,13 +245,31 @@ impl Agent {
             notes.push(format!("生效规则：{}", rule_sources.join(", ")));
         }
 
+        // FR-70: inject matched skills into the rules segment.
+        let mut combined_rules = rules_text;
+        if !self.cfg.skills.is_empty() {
+            let (skill_text, skill_ids) = loom_context::skill::inject(
+                &self.cfg.skills,
+                task,
+                (self.cfg.context_limit as f64 * self.cfg.ratios.rules) as u64 / 2,
+                &est,
+            );
+            if !skill_text.is_empty() {
+                if !combined_rules.is_empty() {
+                    combined_rules.push_str("\n\n");
+                }
+                combined_rules.push_str(&skill_text);
+                notes.push(format!("匹配技能：{}", skill_ids.join(", ")));
+            }
+        }
+
         let memories = self.recall_memories(8);
 
         let mut assembler = Assembler::new(self.cfg.ratios);
         assembler.est = est;
         let assembled = assembler.assemble(&ContextInput {
             system_prompt: &self.cfg.system_prompt,
-            rules: &rules_text,
+            rules: &combined_rules,
             task,
             history,
             chunks: &chunks,

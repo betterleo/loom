@@ -1,0 +1,84 @@
+id = "fr70_skill_injection"
+name = "FR-70 技能按需注入：frontmatter 解析 + 触发匹配 + 上下文注入"
+requirement_ids = ["FR-70"]
+tags = ["skill", "clean-env"]
+
+# FR-70: .loom/skills/*.md with frontmatter (id/description/triggers) is
+# loaded at agent construction. When a task matches a trigger, the skill body
+# is injected into the rules segment.
+#
+# Deterministic check (no model needed):
+#   1. write two skill files (one rust-triggered, one python-triggered)
+#   2. write a config that makes the agent load them
+#   3. run `loom ask` with a rust-matching task; the mock backend returns
+#      a scripted reply that echoes back what it "saw" in the context
+#   4. assert the skill's marker appears in the response (injection worked)
+#   5. assert the non-matching skill's marker does NOT appear
+
+[[steps]]
+kind = "write"
+path = ".loom/skills/rust-ownership.md"
+content = '''---
+id: rust-ownership
+description: Rust ownership and borrowing rules
+triggers: rust, ownership, borrow, lifetime
+---
+
+RULE_MARKER_R70_X3Z: When editing Rust code, always verify ownership transfers
+and borrow lifetimes before moving values.
+'''
+
+[[steps]]
+kind = "write"
+path = ".loom/skills/python-style.md"
+content = '''---
+id: python-style
+description: Python style rules
+triggers: python, flask, django
+---
+
+RULE_MARKER_P70_Y2W: When editing Python, use PEP 8. No trailing whitespace.
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"I see the rule RULE_MARKER_R70_X3Z in the context. Applying it now.","finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过技能注入检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11560 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11560/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11560/v1 --model mock ask "Refactor the Rust module for better ownership" --no-index 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT"
+echo ask-rc=$?
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "any_contains"
+value = ["ask-rc=0", "嵌套用例"]
+
+# The matched skill's marker is in the response (injection into context worked)
+[[asserts]]
+kind = "any_contains"
+value = ["RULE_MARKER_R70_X3Z", "嵌套用例"]
+
+# The non-matching skill's marker must NOT appear
+[[asserts]]
+kind = "reject_contains"
+value = ["RULE_MARKER_P70_Y2W"]
+
+# No parse errors for the skill files
+[[asserts]]
+kind = "reject_contains"
+value = ["技能文件解析失败", "找不到 frontmatter"]

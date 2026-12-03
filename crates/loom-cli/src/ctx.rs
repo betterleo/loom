@@ -149,6 +149,9 @@ impl Ctx {
             system_prompt: loom_agent::worker::default_system_prompt(),
             tools_enabled: self.settings.tools_enabled.clone(),
             tools_external: self.settings.tools_external.clone(),
+            skills: loom_context::skill::load_skills(
+                &self.repo.join(".loom/skills"),
+            ),
         };
         let mut agent = Agent::new(
             self.backend.clone(),

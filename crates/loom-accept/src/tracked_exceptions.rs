@@ -11,7 +11,8 @@
 //! 并同步从本文件对应列表移除。三处由测试强约束一致性。
 #![allow(dead_code)]
 
-pub static NOT_IMPLEMENTED: &[&str] = &["FR-65", "FR-66", "FR-67", "FR-69", "FR-70", "FR-71", "FR-72", "FR-73", "NFR-08"];
+pub static NOT_IMPLEMENTED: &[&str] = &["FR-66", "FR-67", "FR-69", "FR-71", "FR-72", "FR-73", "NFR-08"];
+// FR-65 外部工具、FR-70 技能注入 已销账（2026-12-03）
 
 pub static PARTIAL: &[&str] = &["NFR-05", "NFR-07", "NFR-09", "NFR-10"];
 
