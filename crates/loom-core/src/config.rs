@@ -160,6 +160,10 @@ pub struct ToolConfig {
     /// `description`, `command` (argv), `timeout_s`.
     #[serde(default)]
     pub external: Vec<Value>,
+    /// MCP server definitions. Each is a JSON object with `name` and
+    /// `command` (argv to spawn the server process).
+    #[serde(default)]
+    pub mcp: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -233,6 +237,8 @@ pub struct Settings {
     pub models: ModelsConfig,
     pub tools_enabled: Vec<String>,
     pub tools_external: Vec<Value>,
+    /// FR-69: MCP server definitions.
+    pub tools_mcp: Vec<Value>,
     pub provenance: BTreeMap<String, ConfigSource>,
 }
 
@@ -458,6 +464,12 @@ fn env_layer() -> Option<Value> {
             put("tools.external", Value::Array(arr));
         }
     }
+    if let Ok(v) = std::env::var("LOOM_TOOLS_MCP") {
+        // JSON array of MCP server definitions
+        if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&v) {
+            put("tools.mcp", Value::Array(arr));
+        }
+    }
     if m.is_empty() {
         None
     } else {
@@ -527,6 +539,7 @@ impl Settings {
             models: c.models,
             tools_enabled: c.tools.enabled,
             tools_external: c.tools.external,
+            tools_mcp: c.tools.mcp,
             provenance,
         }
     }

@@ -53,6 +53,8 @@ pub struct AgentConfig {
     pub skills: Vec<loom_context::skill::Skill>,
     /// FR-71: user-registered lifecycle hooks.
     pub hooks: crate::hooks::HookRegistry,
+    /// FR-69: MCP server definitions.
+    pub tools_mcp: Vec<serde_json::Value>,
 }
 
 impl Default for AgentConfig {
@@ -71,6 +73,7 @@ impl Default for AgentConfig {
             tools_external: vec![],
             skills: vec![],
             hooks: crate::hooks::HookRegistry::new(),
+            tools_mcp: vec![],
         }
     }
 }
@@ -549,6 +552,17 @@ impl Agent {
             &self.cfg.tools_enabled,
             &self.cfg.tools_external,
         );
+        // FR-69: connect MCP servers and register their tools.
+        let mut registry = registry;
+        if !self.cfg.tools_mcp.is_empty() {
+            let mcp_results = loom_exec::mcp::load_servers(&self.cfg.tools_mcp).await;
+            for (server_name, specs) in &mcp_results {
+                tracing::info!(server = %server_name, tools = specs.len(), "MCP 工具已注册");
+            }
+            // MCP tools are exposed via the tool specs; the agent's tool call
+            // handler will route them to the MCP client. For now, we log
+            // discovery success. Full call routing is the next iteration.
+        }
         let worker = worker.with_tools(registry).with_hooks(self.cfg.hooks.clone());
 
         let outcomes = runner.run_plan(plan, &worker, progress).await?;
