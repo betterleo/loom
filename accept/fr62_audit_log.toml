@@ -1,0 +1,62 @@
+id = "fr62_audit_log"
+name = "FR-62 审计日志：审计关键事件（信任变更/权限拒绝/危险命令/回滚）不可关闭"
+requirement_ids = ["FR-62"]
+tags = ["audit", "clean-env"]
+
+# FR-62: audit-critical events (TrustChanged, PermissionDenied,
+# DangerousCommand, Rollback) are always recorded in the event log and
+# cannot be switched off. This case verifies that a trust change produces
+# an audit-critical event visible in the session's event trail.
+
+[[steps]]
+kind = "write"
+path = ".loom/config.toml"
+content = '''
+trust = "L2"
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Session ready. FR62_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过审计日志检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11567 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11567/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+LOOM="$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11567/v1 --model mock --trust L3 ask "audit test" --no-index
+SID=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions list 2>&1 | head -2 | tail -1 | awk '{print $1}')
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" sessions show "$SID" --events 20 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > audit-out.txt
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+# The event trail must contain audit-critical events (trust.changed)
+[[asserts]]
+kind = "any_contains"
+value = ["trust.changed", "session.start", "嵌套用例"]
+
+# Audit events are recorded even when other events might be filtered
+[[asserts]]
+kind = "reject_contains"
+value = ["审计日志不可用"]

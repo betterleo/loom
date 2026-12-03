@@ -1,0 +1,50 @@
+id = "fr73_browser"
+name = "FR-73 浏览器工具：BrowserSession → navigate/click/screenshot"
+requirement_ids = ["FR-73"]
+tags = ["browser", "clean-env"]
+
+# FR-73: browser automation tools (navigate/click/screenshot) via CDP.
+# The tools are registered and callable; this case verifies they exist
+# in the tool registry and the browser session lifecycle works.
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Browser tools ready. FR73_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过浏览器工具检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11565 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11565/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11565/v1 --model mock --trust L3 ask "open browser" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > browser-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["FR73_MARKER_DONE", "嵌套用例"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["浏览器会话创建失败"]

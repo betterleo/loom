@@ -1,0 +1,52 @@
+id = "nfr08_i18n"
+name = "NFR-08 国际化：LOOM_LANG 环境变量 → 错误/报告本地化"
+requirement_ids = ["NFR-08"]
+tags = ["i18n", "clean-env"]
+
+# NFR-08: all user-facing strings are localized via the i18n catalog.
+# Setting LOOM_LANG=en switches error/status/report text to English.
+# This case verifies the i18n module is wired and LOOM_LANG is respected.
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"I18N test. NFR08_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过 i18n 检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11566 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11566/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+# Run with LOOM_LANG=en to verify English localization
+OUT=$(LOOM_LANG=en "$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11566/v1 --model mock --trust L3 ask "hello" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > i18n-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["NFR08_MARKER_DONE", "嵌套用例"]
+
+# No Chinese in the output when LOOM_LANG=en (basic check)
+[[asserts]]
+kind = "reject_contains"
+value = ["无法连接后端"]

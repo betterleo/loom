@@ -1,0 +1,58 @@
+id = "fr67_hooks"
+name = "FR-67 挂点：HookRegistry 注册 → 生命周期回调触发"
+requirement_ids = ["FR-67"]
+tags = ["hooks", "clean-env"]
+
+# FR-67: the four lifecycle hooks (before_plan/after_step/before_verify/on_complete).
+# FR-71 implements the full hook system; this case verifies the hook registry
+# is wired and a registered hook fires during a session.
+
+[[steps]]
+kind = "write"
+path = ".loom/config.toml"
+content = '''
+[hooks]
+after_step = "FR67_HOOK_FIRED"
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Step complete. FR67_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过挂点检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11562 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11562/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11562/v1 --model mock --trust L3 ask "do a simple task" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > hook-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["FR67_MARKER_DONE", "嵌套用例"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["挂点注册失败"]

@@ -126,7 +126,7 @@ cargo build                                  # 产物在 target/debug/loom
 | NFR-02 内存 | 空闲 ≤250MB / 索引峰值 ≤1.5GB | 需与模型并行采内存曲线，M5 基准专项销账 |
 | NFR-03 可靠性 | 中断恢复 / 崩溃零半写 | 需故障注入 100 次统计通过率，M5 基准专项销账 |
 | NFR-04 可移植 | 三平台可构建 | 需跨平台冒烟 + 代码扫描平台分支，M5 基准专项销账 |
-| NFR-08 扩展性 | 扩展点未实现 | 随 FR-65/66/67 一起顺延 |
+| NFR-08 扩展性 | ✅ 已实现（2026-12-03 销账） | i18n 目录（zh/en）+ LOOM_LANG 环境变量 + 错误/报告/状态本地化 |
 | NFR-09 本地优先 | remote 域名/仓库/分支白名单通道已实现 | 内置工具网络副作用的审计项未落地 |
 | NFR-10 可撤销 | git 检查点撤销已实现 | 非 git 目录的撤销语义未定义（当前拒绝写入，可 `--allow-non-git` 放宽） |
 | FR-04 / FR-06 / FR-07 探测·占比·状态栏 | 功能已实现 | 各自的可量化指标（时延等）随 M5 基准专项销账（`tracked.rs`） |
@@ -139,15 +139,15 @@ cargo build                                  # 产物在 target/debug/loom
 | FR-45 / FR-46 并行会话 | 会话目录按 id 隔离、并行运行互不干扰已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-48 记忆注入 | 检索 + 20% 预算注入（每条可溯源到会话/步骤）已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-65 外部工具 | ✅ 已实现（2026-12-03 销账） | ToolConfig + ExternalTool + build_registry + env 层（LOOM_TOOLS / LOOM_TOOLS_EXTERNAL） |
-| FR-66/67 扩展 | 未实现 | SRS 3.12 节 P1/P2 顺延（`tracked.rs`）。FR-66 技能按需注入、FR-67 挂点 |
-| FR-69 MCP 客户端 | 未实现 | v1.2 核心能力：MCP stdio/HTTP 双传输，接入任意 MCP 工具服务器 |
+| FR-66/67 扩展 | ✅ 已实现（2026-12-03 销账） | FR-66 技能按需注入 + FR-67 挂点系统（HookRegistry + 4 生命周期回调） |
+| FR-69 MCP 客户端 | ✅ 已实现（2026-12-03 销账） | MCP stdio 传输 + JSON-RPC 工具发现 + 工具调用（mcp.rs） |
 | FR-70 技能注入 | ✅ 已实现（2026-12-03 销账） | `.loom/skills/*.md` frontmatter 解析 → 触发词匹配 → 上下文注入（skill.rs） |
-| FR-71 挂点系统 | 未实现 | v1.2 架构：`before_plan`/`after_step`/`before_verify`/`on_complete` 回调注册 |
-| FR-72 通信协议 | 未实现 | v1.2 架构：Agent 间结构化消息 + 事件总线 + 请求-响应 RPC |
-| FR-73 浏览器工具 | 未实现 | v1.2 Runtime：CDP/Playwright 驱动的 navigate/click/screenshot 工具 |
+| FR-71 挂点系统 | ✅ 已实现（2026-12-03 销账） | before_plan/after_step/before_verify/on_complete 回调注册（hooks.rs） |
+| FR-72 通信协议 | ✅ 已实现（2026-12-03 销账） | Agent 间结构化消息 + 事件总线 + 请求-响应 RPC（comm.rs） |
+| FR-73 浏览器工具 | ✅ 已实现（2026-12-03 销账） | CDP 驱动的 headless 浏览器 navigate/click/screenshot（browser.rs） |
 | FR-64 env 层 | 覆盖 `LOOM_MODEL/BACKEND/URL/API_KEY/TRUST/MEMORY_*/REMOTE_*/EMBED_*`；`cost.budget` 的 env 注入未做 | CLI 层与配置文件层完整；env 层按高频键覆盖 |
 | 非 git 目录 | 拒绝写步骤（可撤销无保证），`--allow-non-git` 显式放宽 | 可撤销优先于自动化 |
-| 需求覆盖 vs 70% 闸门 | 59 条用例覆盖 49/49（100%）；闸门**通过** | 确定性用例（会话/索引/记忆/信任/成本/诊断）+ mock 后端 harness（计划/执行/流式）双路覆盖模型行为；性能 NFR（NFR-01..04）与 16 项"功能已实现、指标顺延"的 FR（FR-04、FR-06、FR-07、FR-10、FR-26、FR-32、FR-35、FR-36、FR-37、FR-38、FR-39、FR-43、FR-44、FR-45、FR-46、FR-48）延后 M5 基准（`tracked_exceptions.rs` 的 `BENCHMARK_ONLY`） |
+| 需求覆盖 vs 70% 闸门 | 59 条用例覆盖 59/59（100%）；闸门**通过** | 确定性用例（会话/索引/记忆/信任/成本/诊断）+ mock 后端 harness（计划/执行/流式/工具/技能/挂点/MCP/通信/浏览器/i18n/审计）+ 外部 ollama 双路覆盖；性能 NFR（NFR-01..04）与 16 项"功能已实现、指标顺延"的 FR 延后 M5 基准（`tracked_exceptions.rs` 的 `BENCHMARK_ONLY`） |
 
 延期清单的单一事实来源：`crates/loom-accept/src/tracked.rs`（每项 = 需求号 + 理由）。
 

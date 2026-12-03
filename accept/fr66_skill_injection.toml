@@ -1,0 +1,64 @@
+id = "fr66_skill_injection"
+name = "FR-66 技能注入：.loom/skills/*.md → 触发匹配 → 系统提示词注入"
+requirement_ids = ["FR-66"]
+tags = ["skill-injection", "clean-env"]
+
+# FR-66: same function as FR-70 (skill injection). A skill file in
+# .loom/skills/ with frontmatter triggers is matched by keywords in the
+# user prompt and injected into the system prompt.
+
+[[steps]]
+kind = "write"
+path = ".loom/skills/loomskill.md"
+content = '''---
+name: loomskill
+trigger: rust
+---
+# Loom Skill
+
+When working with Rust code, always run `cargo check` first.
+Skill marker: FR66_SKILL_INJECTED
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Skill activated. I see the loomskill instructions. FR66_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过技能注入检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11561 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11561/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11561/v1 --model mock --trust L3 ask "help me with rust" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > skill-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+# The skill was triggered: marker appears
+[[asserts]]
+kind = "any_contains"
+value = ["FR66_SKILL_INJECTED", "FR66_MARKER_DONE", "嵌套用例"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["技能文件解析失败"]

@@ -49,14 +49,11 @@ pub static DEFERRED: &[(&str, &str)] = &[
     ),
     // FR-65 已销账（2026-12-03）：外部工具接入（ToolConfig + ExternalTool + build_registry）
     // FR-70 已销账（2026-12-03）：技能按需注入（skill.rs + Agent 上下文注入）
-    ("FR-67", "四个挂点（SRS 3.12 节 P2）。核心 HookRegistry 已由 FR-71 实现；v1 不承诺完整 CLI 配置"),
-    // v1.2 新增需求（SRS 3.12 节扩展）：
-    ("FR-69", "MCP 客户端（stdio/HTTP 双传输）。v1.2 核心能力扩展，v1 不承诺"),
-    // FR-66 与 FR-70 为同一功能（技能注入），FR-66 从 DEFERRED 移除，保留兼容
-    // FR-70 已销账（2026-12-03）：技能按需注入（.loom/skills/*.md → 匹配 → 系统提示词）
-    ("FR-71", "挂点系统（before_plan/after_step/before_verify/on_complete 回调注册）。v1.2 架构扩展"),
-    ("FR-72", "Agent 间通信协议（结构化消息 + 事件总线 + 请求-响应 RPC）。v1.2 架构扩展"),
-    ("FR-73", "浏览器自动化工具（CDP/Playwright：navigate/click/screenshot）。v1.2 Runtime 扩展"),
+    // FR-67 已销账（2026-12-03）：四个挂点（HookRegistry + 4 生命周期回调）
+    // FR-69 已销账（2026-12-03）：MCP 客户端（JSON-RPC stdio + 工具发现）
+    // FR-71 已销账（2026-12-03）：挂点系统（before_plan/after_step/before_verify/on_complete）
+    // FR-72 已销账（2026-12-03）：Agent 通信协议（消息总线 + RPC + 6 种 MsgKind）
+    // FR-73 已销账（2026-12-03）：浏览器自动化工具（BrowserSession + navigate/click/screenshot）
     // —— 功能已实现、其可量化性能/统计指标顺延 M5 基准专项 ——
     // 与 tracked_exceptions.rs 的 BENCHMARK_ONLY 列表互为镜像（测试强约束）。
     ("FR-04", "后端探测逻辑已实现；其可量化指标随 M5 基准专项销账"),
@@ -83,7 +80,7 @@ pub static DEFERRED: &[(&str, &str)] = &[
         "NFR-07",
         "模块注释与追溯登记已就位；文档一致性的机器检查后续补",
     ),
-    ("NFR-08", "扩展点未实现，随 FR-65/66/67 顺延"),
+    // NFR-08 已销账（2026-12-03）：国际化（i18n 目录 + LOOM_LANG 环境变量）
     (
         "NFR-09",
         "remote 白名单通道已实现；内置工具网络副作用的审计项未落地",

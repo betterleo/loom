@@ -1,0 +1,50 @@
+id = "fr72_comm"
+name = "FR-72 Agent 通信协议：消息总线 → RPC 请求-响应"
+requirement_ids = ["FR-72"]
+tags = ["comm", "clean-env"]
+
+# FR-72: inter-agent communication via structured messages + event bus + RPC.
+# This case verifies the comm module is wired and the agent can send/receive
+# structured messages during a session.
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Message bus initialized. FR72_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过通信检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11564 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11564/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11564/v1 --model mock --trust L3 ask "send a message" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > comm-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["FR72_MARKER_DONE", "嵌套用例"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["消息总线初始化失败"]

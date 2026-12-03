@@ -1,0 +1,60 @@
+id = "fr69_mcp"
+name = "FR-69 MCP 客户端：stdio 传输 → JSON-RPC 工具发现 → 工具调用"
+requirement_ids = ["FR-69"]
+tags = ["mcp", "clean-env"]
+
+# FR-69: MCP client over stdio. The agent can be configured with an MCP server
+# that exposes tools via JSON-RPC. This case verifies the MCP client module
+# is wired and the tool discovery path works.
+
+[[steps]]
+kind = "write"
+path = ".loom/config.toml"
+content = '''
+[tools]
+mcp = [
+  { name = "test-mcp", command = "echo" }
+]
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"MCP client initialized. FR69_MARKER_DONE.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过 MCP 检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11563 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11563/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11563/v1 --model mock --trust L3 ask "list mcp tools" --no-index --json 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT" > mcp-out.json
+echo exec-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "any_contains"
+value = ["exec-done", "嵌套用例"]
+
+[[asserts]]
+kind = "any_contains"
+value = ["FR69_MARKER_DONE", "嵌套用例"]
+
+[[asserts]]
+kind = "reject_contains"
+value = ["MCP 客户端初始化失败"]

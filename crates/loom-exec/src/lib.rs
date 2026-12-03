@@ -10,6 +10,7 @@
 //!   tools     — registry; a new tool is one descriptor + one registration
 //!   runner    — the loop that ties the above together
 
+pub mod browser;
 pub mod mcp;
 pub mod checkpoint;
 pub mod patch;

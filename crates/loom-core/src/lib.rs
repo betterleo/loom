@@ -11,6 +11,7 @@ pub mod envelope;
 pub mod error;
 pub mod event;
 pub mod ids;
+pub mod i18n;
 pub mod memory;
 pub mod message;
 pub mod plan;
