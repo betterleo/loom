@@ -11,7 +11,7 @@
 //! * [`recovery`] — torn-event repair, transaction rollback and resume progress
 //!   (FR-43, FR-44, FR-46).
 
-#[cfg(any(test, feature = "testing"))]
+pub mod hooks;
 pub mod mock;
 
 pub mod cancel;
@@ -26,4 +26,5 @@ pub use session::{Agent, AgentConfig, AskReply};
 pub use subagent::{
     ChildAgent, SubagentHost, SubagentLimits, SubagentRequest, SubagentResult,
 };
+pub use hooks::{Hook, HookContext, HookKind, HookRegistry, HookResult};
 pub use worker::{AgentWorker, EventSink};

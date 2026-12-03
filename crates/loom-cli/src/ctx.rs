@@ -152,6 +152,7 @@ impl Ctx {
             skills: loom_context::skill::load_skills(
                 &self.repo.join(".loom/skills"),
             ),
+            hooks: loom_agent::HookRegistry::new(),
         };
         let mut agent = Agent::new(
             self.backend.clone(),

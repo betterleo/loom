@@ -51,6 +51,8 @@ pub struct AgentConfig {
     pub tools_external: Vec<serde_json::Value>,
     /// FR-70: loaded skills (from `.loom/skills/`).
     pub skills: Vec<loom_context::skill::Skill>,
+    /// FR-71: user-registered lifecycle hooks.
+    pub hooks: crate::hooks::HookRegistry,
 }
 
 impl Default for AgentConfig {
@@ -68,6 +70,7 @@ impl Default for AgentConfig {
             tools_enabled: vec![],
             tools_external: vec![],
             skills: vec![],
+            hooks: crate::hooks::HookRegistry::new(),
         }
     }
 }
@@ -546,7 +549,7 @@ impl Agent {
             &self.cfg.tools_enabled,
             &self.cfg.tools_external,
         );
-        let worker = worker.with_tools(registry);
+        let worker = worker.with_tools(registry).with_hooks(self.cfg.hooks.clone());
 
         let outcomes = runner.run_plan(plan, &worker, progress).await?;
         Ok(RunReport {

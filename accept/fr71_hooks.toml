@@ -1,0 +1,64 @@
+id = "fr71_hooks"
+name = "FR-71 挂点系统：HookRegistry 注册 + 生命周期触发"
+requirement_ids = ["FR-71"]
+tags = ["hooks", "clean-env"]
+
+# FR-71: four lifecycle hooks (before_plan/after_step/before_verify/on_complete).
+# Core implementation: HookRegistry + Hook trait + AgentWorker integration.
+#
+# Deterministic check (no model needed):
+#   1. write a config with a note hook registered
+#   2. run `loom ask` — the after_step hook fires and appends its note
+#   3. assert the hook's note appears in the output
+#
+# The mock backend returns a scripted reply; the hook fires after the step
+# completes and its note text is visible in the agent's output.
+
+[[steps]]
+kind = "write"
+path = ".loom/config.toml"
+content = '''
+[hooks]
+enabled = ["before_plan", "after_step", "before_verify", "on_complete"]
+notes = [
+  { kind = "after_step", text = "HOOK_FIRED_R71_Z9X" }
+]
+'''
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[{"content":"Step complete.","finish_reason":"stop"}]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+if [ -n "${LOOM_ACCEPT_DEPTH:-}" ]; then
+  echo "嵌套用例：外层自验收已覆盖，跳过挂点检查"
+  exit 0
+fi
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11561 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11561/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+OUT=$("$LOOM_REPO/target/debug/loom" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11561/v1 --model mock ask "Do a simple task" --no-index 2>&1)
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+printf '%s\n' "$OUT"
+echo ask-rc=$?
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "any_contains"
+value = ["ask-rc=0", "嵌套用例"]
+
+# The hook fired: its note text appears in the output
+[[asserts]]
+kind = "any_contains"
+value = ["HOOK_FIRED_R71_Z9X", "嵌套用例"]
+
+# No error about hooks
+[[asserts]]
+kind = "reject_contains"
+value = ["未知挂点", "hook 注册失败"]

@@ -59,6 +59,8 @@ pub struct AgentWorker {
     pub events: Option<EventSink>,
     /// Agent-level cancellation, independent of the runner's token.
     pub cancel: CancellationToken,
+    /// FR-71: user-registered lifecycle hooks.
+    pub hooks: crate::hooks::HookRegistry,
 }
 
 impl AgentWorker {
@@ -75,6 +77,7 @@ impl AgentWorker {
             tools: ToolRegistry::builtin(),
             events: None,
             cancel: CancellationToken::new(),
+            hooks: crate::hooks::HookRegistry::new(),
         }
     }
 
@@ -100,6 +103,11 @@ impl AgentWorker {
 
     pub fn with_cancel(mut self, cancel: CancellationToken) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    pub fn with_hooks(mut self, hooks: crate::hooks::HookRegistry) -> Self {
+        self.hooks = hooks;
         self
     }
 
@@ -183,6 +191,18 @@ impl StepWorker for AgentWorker {
                     .last()
                     .map(|m| m.content.trim().to_string())
                     .unwrap_or_default();
+                // FR-71: fire after_step + on_complete hooks.
+                let hctx = crate::hooks::HookContext {
+                    task: step_prompt(step, None).into(),
+                    ..Default::default()
+                };
+                let hook_result = self.hooks.fire(crate::hooks::HookKind::AfterStep, &hctx).await?;
+                if let Some(note) = hook_result.note {
+                    notes.push(note);
+                }
+                if let Some(abort) = hook_result.abort {
+                    return Err(LoomError::Internal(abort));
+                }
                 return Ok(TurnReport { summary, tool_calls, usage, notes });
             }
 

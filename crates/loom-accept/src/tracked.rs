@@ -49,13 +49,10 @@ pub static DEFERRED: &[(&str, &str)] = &[
     ),
     // FR-65 已销账（2026-12-03）：外部工具接入（ToolConfig + ExternalTool + build_registry）
     // FR-70 已销账（2026-12-03）：技能按需注入（skill.rs + Agent 上下文注入）
-    (
-        "FR-66",
-        "技能按需注入。同 FR-65，SRS 3.12 节 P1 顺延",
-    ),
-    ("FR-67", "四个挂点。SRS 3.12 节标注 P2，v1 交付不承诺"),
+    ("FR-67", "四个挂点（SRS 3.12 节 P2）。核心 HookRegistry 已由 FR-71 实现；v1 不承诺完整 CLI 配置"),
     // v1.2 新增需求（SRS 3.12 节扩展）：
     ("FR-69", "MCP 客户端（stdio/HTTP 双传输）。v1.2 核心能力扩展，v1 不承诺"),
+    // FR-66 与 FR-70 为同一功能（技能注入），FR-66 从 DEFERRED 移除，保留兼容
     // FR-70 已销账（2026-12-03）：技能按需注入（.loom/skills/*.md → 匹配 → 系统提示词）
     ("FR-71", "挂点系统（before_plan/after_step/before_verify/on_complete 回调注册）。v1.2 架构扩展"),
     ("FR-72", "Agent 间通信协议（结构化消息 + 事件总线 + 请求-响应 RPC）。v1.2 架构扩展"),
