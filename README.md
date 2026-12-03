@@ -2,7 +2,7 @@
 
 本地模型驱动的编程智能体。先计划、再执行、可撤销；默认零出网；验收结论必须来自真实执行。
 
-实现依据：`Loom-CLI-需求规格说明书 V1.1`（LOOM-SRS-001）。12 个功能组、68 条功能需求、10 条非功能需求、14 个验收用例（AC-01~AC-14）。
+实现依据：`Loom-CLI-需求规格说明书 V1.2`（LOOM-SRS-001）。12 个功能组、83 条需求（73 FR + 10 NFR，含 v1.2 新增的外部工具/技能/挂点/MCP/通信/浏览器工具）、验收用例 65+、递归自验收。
 
 ## 架构
 
@@ -31,6 +31,8 @@ cargo build                                  # 产物在 target/debug/loom
 
 # 提问（本地模型，不出网）
 ./target/debug/loom ask "这个项目的错误处理是怎么组织的？"
+# 常用：--explain 看上下文装配明细，--show-thinking 看思考过程，
+#       --json 机器可读，--no-index 跳过检索
 
 # 任务：先出计划，确认后执行
 ./target/debug/loom run --task "给所有 #[derive] 补上 serde 特性" -y
@@ -51,6 +53,7 @@ cargo build                                  # 产物在 target/debug/loom
 
 ```sh
 # oMLX（OpenAI 兼容）
+# oMLX（OpenAI 兼容，后端可写 omlx / openai-compat / compat / remote）
 ./target/debug/loom ask --backend omlx \
     --backend-url http://127.0.0.1:8100/v1 --api-key <key> \
     --model Qwen3.8-27B-Uncensored-MLX "你好"
