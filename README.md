@@ -36,6 +36,8 @@ cargo build                                  # 产物在 target/debug/loom
 
 # 任务：先出计划，确认后执行
 ./target/debug/loom run --task "给所有 #[derive] 补上 serde 特性" -y
+# 前端集成：--json 汇总对象，--stream 实时 JSONL（见「机器可读输出」）
+./target/debug/loom run --task "..." -y --json
 
 # 会话管理
 ./target/debug/loom sessions list
@@ -75,6 +77,27 @@ cargo build                                  # 产物在 target/debug/loom
 | 命令行 | `--model`、`--backend`、`--backend-url`、`--api-key`、`--trust`、`--budget`、`--num-ctx` 等 |
 
 `accept` 用例里可引用的环境变量：`$LOOM_REPO`、`$LOOM_CASE`、`$LOOM_RUN`，以及用例步骤自定义的 `env`。
+
+## 机器可读输出
+
+`run` / `resume` 面向前端提供两种结构化输出；stdout 只放可解析数据，提示与确认仍走 stderr：
+
+```sh
+loom run --task "修复构建失败" -y --json     # 结束输出一个 JSON 对象（type=result）
+loom run --task "修复构建失败" -y --stream   # JSONL 事件流（等价于 --stream jsonl）
+loom resume <session> -y --stream            # 恢复执行同样支持
+```
+
+`--stream` 的行顺序固定：`session` → `plan` → 每个持久化事件一行 `event`
+（`seq`/`kind`/`at`/`payload`，与 `.loom/sessions/<id>/events.jsonl` 同构）→ `result`。
+`--json` 与 `--stream` 的 `result` 是同一份结构：`session`、`plan`、`outcomes`
+（含 `status`/`cu`/`duration_ms`/`changed`/`checkpoint`/`verification`）、`spent_cu`、
+`cost`、`summary`、`elapsed_ms`（执行阶段耗时）、`repo`/`model`/`trust`/`budget`、`report_path`。
+`--dry-run` 时 `--json` 输出 `type=plan`（含 `dry_run=true`），`--stream` 输出 `session` → `plan` → `result`。
+
+机器可读模式不会在 stdin 上等待确认：计划未确认时需 `-y` 或计划文件 `confirmed=true`，
+否则输出 `result`（`status=failed`、`exit_code=1`）并以该退出码结束。
+`--stream` 若在会话/计划阶段失败而没有 `result` 行，表示 stdout 流被提前终止（原因见 stderr）。
 
 ## 验收
 
@@ -133,7 +156,7 @@ cargo build                                  # 产物在 target/debug/loom
 | NFR-09 本地优先 | remote 域名/仓库/分支白名单通道已实现 | 内置工具网络副作用的审计项未落地 |
 | NFR-10 可撤销 | git 检查点撤销已实现 | 非 git 目录的撤销语义未定义（当前拒绝写入，可 `--allow-non-git` 放宽） |
 | FR-04 / FR-06 / FR-07 探测·占比·状态栏 | 功能已实现 | 各自的可量化指标（时延等）随 M5 基准专项销账（`tracked.rs`） |
-| FR-10 非交互 | `--quiet`/`--json`/管道输出已实现 | 可移植性指标随 M5 基准专项销账（`tracked.rs`） |
+| FR-10 非交互 | `--quiet`/`--json`/管道输出与 `run --json`/`--stream jsonl` 已实现 | 可移植性指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-26 工具注册 | 内置工具注册表 + 信任层级门控已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-32 / FR-34 / FR-35 子智能体 | 信封唯一通道（1500 token 上限）、80%/100% 预算收尾已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |
 | FR-36 / FR-37 取消·并发 | 父级取消传播至子任务；后端并发不足降级串行已实现 | 可量化指标随 M5 基准专项销账（`tracked.rs`） |

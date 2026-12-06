@@ -16,6 +16,166 @@ use crate::cmds::exit_code_for;
 use crate::ctx::Ctx;
 use crate::render;
 
+/// How `run`/`resume` render their result (FR-10, FR-11).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunOutput {
+    /// Human text on stdout (the historical behaviour).
+    Human,
+    /// One pretty JSON object on stdout at the end.
+    Json,
+    /// Newline-delimited JSON: one line per durable event, then a result line.
+    Stream,
+}
+
+impl RunOutput {
+    fn structured(self) -> bool {
+        !matches!(self, RunOutput::Human)
+    }
+}
+
+fn run_output(json: bool, stream: Option<&str>) -> LoomResult<RunOutput> {
+    if let Some(format) = stream {
+        if format != "jsonl" {
+            return Err(LoomError::Config(format!(
+                "未知流式格式 {format}；可用 jsonl"
+            )));
+        }
+        return Ok(RunOutput::Stream);
+    }
+    Ok(if json { RunOutput::Json } else { RunOutput::Human })
+}
+
+/// Print one structured object: pretty for `--json`, one line for `--stream`.
+fn emit_result(mode: RunOutput, value: &serde_json::Value) -> LoomResult<()> {
+    match mode {
+        RunOutput::Human => {}
+        RunOutput::Json => println!("{}", serde_json::to_string_pretty(value)?),
+        RunOutput::Stream => println!("{value}"),
+    }
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    Ok(())
+}
+
+/// Tap that mirrors every durable event as one JSON line.
+fn stream_tap() -> loom_core::event::EventTap {
+    loom_core::event::tap(|e| {
+        let value = json!({
+            "type": "event",
+            "seq": e.seq,
+            "kind": e.kind.as_str(),
+            "at": e.at,
+            "payload": e.payload,
+        });
+        println!("{value}");
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+    })
+}
+
+/// The plan as a frontend-friendly object.
+fn plan_json(plan: &Plan) -> serde_json::Value {
+    json!({
+        "id": plan.id.as_str(),
+        "task": plan.task,
+        "estimated_cu": plan.estimated_cu,
+        "confirmed": plan.confirmed,
+        "steps": plan.steps.iter().map(|s| json!({
+            "id": s.id.as_str(),
+            "goal": s.goal,
+            "files": s.files,
+            "verify": s.verify,
+            "estimated_cu": s.estimated_cu,
+            "writes": s.writes,
+            "idempotent": s.idempotent,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn outcome_json(o: &loom_exec::StepOutcome) -> serde_json::Value {
+    json!({
+        "step_id": o.step_id,
+        "goal": o.goal,
+        "status": o.status.as_str(),
+        "rounds": o.rounds,
+        "cu": o.cu,
+        "duration_ms": o.duration_ms as u64,
+        "changed": o.changed,
+        "checkpoint": o.checkpoint,
+        "summary": o.summary,
+        "message": o.message,
+        "verification": o.verification,
+    })
+}
+
+fn run_result_json(
+    ctx: &Ctx,
+    session: &SessionId,
+    plan: &Plan,
+    report: &loom_agent::session::RunReport,
+    code: i32,
+    elapsed_ms: u128,
+    report_path: Option<&std::path::Path>,
+) -> serde_json::Value {
+    json!({
+        "type": "result",
+        "session": session.as_str(),
+        "plan_id": plan.id.as_str(),
+        "task": plan.task,
+        "plan": plan_json(plan),
+        "exit_code": code,
+        "status": status_for(code),
+        "elapsed_ms": elapsed_ms as u64,
+        "spent_cu": report.spent_cu,
+        "summary": {
+            "total": report.outcomes.len(),
+            "completed": report.completed(),
+            "failed": report.outcomes.len() - report.completed(),
+        },
+        "cost": report.cost,
+        "outcomes": report.outcomes.iter().map(outcome_json).collect::<Vec<_>>(),
+        "repo": ctx.repo.display().to_string(),
+        "model": ctx.settings.model,
+        "trust": ctx.trust.level.to_string(),
+        "budget": ctx.settings.budget.limit,
+        "report_path": report_path.map(|p| p.display().to_string()),
+    })
+}
+
+/// One `result` object for a run that failed before producing outcomes.
+fn error_result_json(
+    ctx: &Ctx,
+    session: &SessionId,
+    plan: &Plan,
+    code: i32,
+    error: &LoomError,
+) -> serde_json::Value {
+    json!({
+        "type": "result",
+        "session": session.as_str(),
+        "plan_id": plan.id.as_str(),
+        "task": plan.task,
+        "plan": plan_json(plan),
+        "exit_code": code,
+        "status": status_for(code),
+        "error": error.to_string(),
+        "repo": ctx.repo.display().to_string(),
+        "model": ctx.settings.model,
+        "trust": ctx.trust.level.to_string(),
+        "budget": ctx.settings.budget.limit,
+    })
+}
+
+fn status_for(code: i32) -> &'static str {
+    if code == exit::OK {
+        "done"
+    } else if code == exit::INTERRUPTED {
+        "interrupted"
+    } else {
+        "failed"
+    }
+}
+
 // ---------------------------------------------------------------- ask
 
 pub async fn ask(ctx: Ctx, args: AskArgs) -> LoomResult<i32> {
@@ -165,6 +325,7 @@ pub async fn plan(ctx: Ctx, args: PlanArgs) -> LoomResult<i32> {
 // ---------------------------------------------------------------- run
 
 pub async fn run(ctx: Ctx, args: RunArgs) -> LoomResult<i32> {
+    let mode = run_output(ctx.opts.json, args.stream.as_deref())?;
     let task = args.task.join(" ");
     if args.plan.is_none() && task.trim().is_empty() {
         return Err(LoomError::Rejected(
@@ -177,11 +338,29 @@ pub async fn run(ctx: Ctx, args: RunArgs) -> LoomResult<i32> {
         None => ctx.new_session(if task.is_empty() { "run" } else { &task })?,
     };
 
+    if mode == RunOutput::Stream {
+        emit_result(
+            mode,
+            &json!({
+                "type": "session",
+                "session": session.as_str(),
+                "repo": ctx.repo.display().to_string(),
+                "model": ctx.settings.model,
+                "trust": ctx.trust.level.to_string(),
+                "budget": ctx.settings.budget.limit,
+                "resumed": args.session.is_some(),
+            }),
+        )?;
+    }
+
     let mut agent = ctx
         .agent()
         .with_approver(ctx.approver())
         .with_checkpoint_required(!args.allow_non_git)
         .with_command_timeout(ctx.settings.command_timeout_s);
+    if mode == RunOutput::Stream {
+        agent = agent.with_event_tap(stream_tap());
+    }
     if !args.allow_non_git && !ctx.repo.join(".git").exists() {
         return Err(LoomError::Config(format!(
             "{} 不是 git 仓库：写步骤无法创建检查点。\n  要么 `git init`，要么加 --allow-non-git 明确放弃可撤销性。",
@@ -189,7 +368,7 @@ pub async fn run(ctx: Ctx, args: RunArgs) -> LoomResult<i32> {
         )));
     }
 
-    let plan = match &args.plan {
+    let mut plan = match &args.plan {
         Some(path) => load_plan_file(path)?,
         None => {
             let draft = agent.plan(&task).await?;
@@ -197,13 +376,49 @@ pub async fn run(ctx: Ctx, args: RunArgs) -> LoomResult<i32> {
         }
     };
 
-    let plan = confirm_plan(&ctx, &session, plan, &task)?;
+    confirm_plan(&ctx, &session, &mut plan, &task, mode)?;
     let saved = save_plan(&ctx, &session, &plan, None)?;
     render::note(&format!("计划已保存：{}", saved.display()));
 
+    if mode == RunOutput::Stream {
+        emit_result(
+            mode,
+            &json!({
+                "type": "plan",
+                "session": session.as_str(),
+                "plan": plan_json(&plan),
+                "plan_path": saved.display().to_string(),
+            }),
+        )?;
+    }
+
     if args.dry_run {
-        render::print_plan(&plan);
-        render::note("--dry-run：只展示步骤，不执行。");
+        match mode {
+            RunOutput::Human => {
+                render::print_plan(&plan);
+                render::note("--dry-run：只展示步骤，不执行。");
+            }
+            RunOutput::Json => {
+                println!("{}", serde_json::to_string_pretty(&json!({
+                    "type": "plan",
+                    "session": session.as_str(),
+                    "dry_run": true,
+                    "plan": plan_json(&plan),
+                    "plan_path": saved.display().to_string(),
+                    "exit_code": 0,
+                }))?);
+            }
+            RunOutput::Stream => {
+                println!("{}", json!({
+                    "type": "result",
+                    "session": session.as_str(),
+                    "plan_id": plan.id.as_str(),
+                    "dry_run": true,
+                    "exit_code": 0,
+                    "status": "planned",
+                }));
+            }
+        }
         ctx.end_session(&session, "done");
         return Ok(exit::OK);
     }
@@ -220,11 +435,26 @@ pub async fn run(ctx: Ctx, args: RunArgs) -> LoomResult<i32> {
         ));
     }
 
-    execute(&ctx, &mut agent, &session, &plan, &mut progress).await
+    execute(&ctx, &mut agent, &session, &plan, &mut progress, mode).await
 }
 
 pub async fn resume(ctx: Ctx, args: ResumeArgs) -> LoomResult<i32> {
+    let mode = run_output(ctx.opts.json, args.stream.as_deref())?;
     let session = SessionId::from_raw(args.session.clone());
+    if mode == RunOutput::Stream {
+        emit_result(
+            mode,
+            &json!({
+                "type": "session",
+                "session": session.as_str(),
+                "repo": ctx.repo.display().to_string(),
+                "model": ctx.settings.model,
+                "trust": ctx.trust.level.to_string(),
+                "budget": ctx.settings.budget.limit,
+                "resumed": true,
+            }),
+        )?;
+    }
     let row = ctx.db.get_session(&session)?.ok_or_else(|| {
         LoomError::NotFound(format!(
             "会话 {} 不存在；用 `loom sessions` 查看可用会话",
@@ -238,7 +468,7 @@ pub async fn resume(ctx: Ctx, args: ResumeArgs) -> LoomResult<i32> {
         render::note(report.explain().trim_end());
     }
 
-    let plan = match &args.plan {
+    let mut plan = match &args.plan {
         Some(path) => load_plan_file(path)?,
         None => ctx.load_session_plan(&session)?,
     };
@@ -254,10 +484,44 @@ pub async fn resume(ctx: Ctx, args: ResumeArgs) -> LoomResult<i32> {
         }),
     );
 
-    let plan = confirm_plan(&ctx, &session, plan, "")?;
+    confirm_plan(&ctx, &session, &mut plan, "", mode)?;
+    if mode == RunOutput::Stream {
+        emit_result(
+            mode,
+            &json!({
+                "type": "plan",
+                "session": session.as_str(),
+                "plan": plan_json(&plan),
+                "resumed": true,
+            }),
+        )?;
+    }
     if args.dry_run {
-        render::print_plan(&plan);
-        render::note("--dry-run：只展示步骤，不执行。");
+        match mode {
+            RunOutput::Human => {
+                render::print_plan(&plan);
+                render::note("--dry-run：只展示步骤，不执行。");
+            }
+            RunOutput::Json => {
+                println!("{}", serde_json::to_string_pretty(&json!({
+                    "type": "plan",
+                    "session": session.as_str(),
+                    "dry_run": true,
+                    "plan": plan_json(&plan),
+                    "exit_code": 0,
+                }))?);
+            }
+            RunOutput::Stream => {
+                println!("{}", json!({
+                    "type": "result",
+                    "session": session.as_str(),
+                    "plan_id": plan.id.as_str(),
+                    "dry_run": true,
+                    "exit_code": 0,
+                    "status": "planned",
+                }));
+            }
+        }
         return Ok(exit::OK);
     }
 
@@ -266,6 +530,9 @@ pub async fn resume(ctx: Ctx, args: ResumeArgs) -> LoomResult<i32> {
         .with_approver(ctx.approver())
         .with_checkpoint_required(!args.allow_non_git)
         .with_command_timeout(ctx.settings.command_timeout_s);
+    if mode == RunOutput::Stream {
+        agent = agent.with_event_tap(stream_tap());
+    }
     if !args.allow_non_git && !ctx.repo.join(".git").exists() {
         return Err(LoomError::Config(
             "不是 git 仓库：写步骤无法创建检查点（--allow-non-git 可显式放宽）".into(),
@@ -273,7 +540,7 @@ pub async fn resume(ctx: Ctx, args: ResumeArgs) -> LoomResult<i32> {
     }
 
     let mut progress = report.progress;
-    execute(&ctx, &mut agent, &session, &plan, &mut progress).await
+    execute(&ctx, &mut agent, &session, &plan, &mut progress, mode).await
 }
 
 async fn execute(
@@ -282,6 +549,7 @@ async fn execute(
     session: &SessionId,
     plan: &Plan,
     progress: &mut SessionProgress,
+    mode: RunOutput,
 ) -> LoomResult<i32> {
     let cancel = CancellationToken::new();
     let watcher = cancel.clone();
@@ -291,67 +559,84 @@ async fn execute(
         }
     });
 
-    render::heading(&format!("开始执行 {}（{} 步）", plan.id, plan.steps.len()));
+    if mode == RunOutput::Human {
+        render::heading(&format!("开始执行 {}（{} 步）", plan.id, plan.steps.len()));
+    }
+    let started = std::time::Instant::now();
     let report = agent.run_plan(session, plan, progress, cancel.clone()).await;
 
     let result = match report {
         Ok(r) => r,
         Err(e) => {
             ctx.append(session, EventKind::Interrupt, json!({ "error": e.to_string() }));
-            let status = if matches!(e, LoomError::Interrupted(_)) { "interrupted" } else { "failed" };
-            ctx.end_session(session, status);
+            let code = e.exit_code();
+            ctx.end_session(session, status_for(code));
             if let Ok(events) = ctx.db.load_events(session) {
                 let _ = ctx.mirror_events(session, &events);
+            }
+            if mode.structured() {
+                emit_result(mode, &error_result_json(ctx, session, plan, code, &e))?;
             }
             return Err(e);
         }
     };
+    let elapsed_ms = started.elapsed().as_millis();
 
-    for outcome in &result.outcomes {
-        let mark = if outcome.status.is_success() { "✓" } else { "✗" };
-        println!(
-            "  {mark} {} [{}] {:.2} CU{}",
-            outcome.goal,
-            outcome.status.as_str(),
-            outcome.cu,
-            if outcome.changed.is_empty() {
-                String::new()
-            } else {
-                format!(" · 改动 {}", outcome.changed.join(", "))
+    let code = exit_code_for(result.failed());
+    let report_path = ctx.write_session_report(session, &render_run_report(plan, &result)).ok();
+
+    if mode == RunOutput::Human {
+        for outcome in &result.outcomes {
+            let mark = if outcome.status.is_success() { "✓" } else { "✗" };
+            println!(
+                "  {mark} {} [{}] {:.2} CU{}",
+                outcome.goal,
+                outcome.status.as_str(),
+                outcome.cu,
+                if outcome.changed.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · 改动 {}", outcome.changed.join(", "))
+                }
+            );
+            if let Some(msg) = &outcome.message {
+                for line in msg.lines().take(6) {
+                    println!("      {line}");
+                }
             }
-        );
-        if let Some(msg) = &outcome.message {
-            for line in msg.lines().take(6) {
-                println!("      {line}");
+            if let Some(cp) = &outcome.checkpoint {
+                println!("      检查点 {cp}（`loom resume` 可从最近进度继续）");
             }
-        }
-        if let Some(cp) = &outcome.checkpoint {
-            println!("      检查点 {cp}（`loom resume` 可从最近进度继续）");
         }
     }
 
-    let body = render_run_report(plan, &result);
-    let _ = ctx.write_session_report(session, &body);
     if let Ok(events) = ctx.db.load_events(session) {
         let _ = ctx.mirror_events(session, &events);
     }
 
-    let code = exit_code_for(result.failed());
-    let status = if code == exit::OK {
-        "done"
-    } else if code == exit::INTERRUPTED {
-        "interrupted"
-    } else {
-        "failed"
-    };
-    ctx.end_session(session, status);
+    ctx.end_session(session, status_for(code));
 
-    render::note(&format!(
-        "合计 {:.2} CU，{} 步完成，{} 步未成功",
-        result.spent_cu,
-        result.completed(),
-        result.outcomes.len() - result.completed()
-    ));
+    if mode.structured() {
+        emit_result(
+            mode,
+            &run_result_json(
+                ctx,
+                session,
+                plan,
+                &result,
+                code,
+                elapsed_ms,
+                report_path.as_deref(),
+            ),
+        )?;
+    } else {
+        render::note(&format!(
+            "合计 {:.2} CU，{} 步完成，{} 步未成功",
+            result.spent_cu,
+            result.completed(),
+            result.outcomes.len() - result.completed()
+        ));
+    }
     Ok(code)
 }
 
@@ -381,19 +666,36 @@ fn render_run_report(plan: &Plan, report: &loom_agent::session::RunReport) -> St
     out
 }
 
-fn confirm_plan(ctx: &Ctx, session: &SessionId, mut plan: Plan, task: &str) -> LoomResult<Plan> {
+fn confirm_plan(
+    ctx: &Ctx,
+    session: &SessionId,
+    plan: &mut Plan,
+    task: &str,
+    mode: RunOutput,
+) -> LoomResult<()> {
     if plan.task.trim().is_empty() && !task.is_empty() {
         plan.task = task.to_string();
     }
-    render::print_plan(&plan);
+    if !mode.structured() {
+        render::print_plan(plan);
+    }
 
     if plan.confirmed {
-        return Ok(plan);
+        return Ok(());
     }
     if ctx.opts.yes {
         plan.confirmed = true;
         plan.confirmed_by = Some("cli --yes".into());
-        return Ok(plan);
+        return Ok(());
+    }
+    // A machine-readable run must never block on stdin: the frontend cannot
+    // answer, and a silent hang looks like a crash.
+    if mode.structured() {
+        let e = LoomError::Rejected(
+            "计划未确认：非交互模式（--json/--stream）需要 -y，或计划文件里 confirmed=true".into(),
+        );
+        emit_result(mode, &error_result_json(ctx, session, plan, e.exit_code(), &e))?;
+        return Err(e);
     }
     if !render::confirm("执行这份计划吗？") {
         return Err(LoomError::Rejected(
@@ -413,7 +715,7 @@ fn confirm_plan(ctx: &Ctx, session: &SessionId, mut plan: Plan, task: &str) -> L
             "confirmed": true,
         }),
     );
-    Ok(plan)
+    Ok(())
 }
 
 fn save_plan(ctx: &Ctx, session: &SessionId, plan: &Plan, out: Option<&Path>) -> LoomResult<std::path::PathBuf> {
@@ -549,4 +851,75 @@ pub fn latest_session(ctx: &Ctx) -> Option<SessionId> {
                 .max_by(|a, b| a.started_at.cmp(&b.started_at))
                 .map(|r| r.id)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_output_validates_stream_format() {
+        assert!(matches!(
+            run_output(false, Some("jsonl")).unwrap(),
+            RunOutput::Stream
+        ));
+        assert!(matches!(run_output(true, None).unwrap(), RunOutput::Json));
+        assert!(matches!(run_output(false, None).unwrap(), RunOutput::Human));
+        // `--json --stream` must prefer the stream protocol, not fight it.
+        assert!(matches!(
+            run_output(true, Some("jsonl")).unwrap(),
+            RunOutput::Stream
+        ));
+        assert!(run_output(false, Some("xml")).is_err());
+    }
+
+    #[test]
+    fn status_maps_the_exit_code_contract() {
+        assert_eq!(status_for(exit::OK), "done");
+        assert_eq!(status_for(exit::INTERRUPTED), "interrupted");
+        assert_eq!(status_for(exit::FAIL), "failed");
+        assert_eq!(status_for(exit::BUDGET), "failed");
+    }
+
+    #[test]
+    fn plan_json_exposes_every_step_field() {
+        use loom_core::plan::PlanStep;
+        let plan = Plan::new(
+            "t",
+            vec![PlanStep::new("do it")
+                .with_files(vec!["a.rs".into()])
+                .with_verify(vec!["cargo test".into()])
+                .writing()],
+        );
+        let v = plan_json(&plan);
+        assert_eq!(v["id"], json!(plan.id.as_str()));
+        assert_eq!(v["steps"][0]["goal"], json!("do it"));
+        assert_eq!(v["steps"][0]["files"][0], json!("a.rs"));
+        assert_eq!(v["steps"][0]["verify"][0], json!("cargo test"));
+        assert_eq!(v["steps"][0]["writes"], json!(true));
+        assert_eq!(v["steps"][0]["idempotent"], json!(false));
+    }
+
+    #[test]
+    fn outcome_json_is_stable_for_frontends() {
+        let o = loom_exec::StepOutcome {
+            step_id: "step-1".into(),
+            goal: "goal".into(),
+            status: loom_exec::StepStatus::VerifyFailed,
+            rounds: 2,
+            changed: vec!["a.rs".into()],
+            result_hash: "h".into(),
+            checkpoint: Some("abc123".into()),
+            cu: 1.5,
+            duration_ms: 42,
+            summary: "failed".into(),
+            message: Some("boom".into()),
+            verification: None,
+        };
+        let v = outcome_json(&o);
+        assert_eq!(v["status"], json!("verify_failed"));
+        assert_eq!(v["duration_ms"], json!(42));
+        assert_eq!(v["checkpoint"], json!("abc123"));
+        assert_eq!(v["changed"][0], json!("a.rs"));
+    }
 }

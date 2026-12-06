@@ -21,7 +21,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use loom_core::cost::{Budget, CostEntry, CostKind, CostReport, CuWeights, Gate};
-use loom_core::event::{payload, Event, EventKind};
+use loom_core::event::{payload, Event, EventKind, EventTap};
 use loom_core::ids::SessionId;
 use loom_core::message::Usage;
 use loom_core::plan::{Plan, PlanStep};
@@ -277,6 +277,8 @@ pub struct StepRunner {
     pub max_rounds: u32,
     pub timeout_s: u64,
     pub output_cap_tokens: u64,
+    /// Live event tap (FR-10/FR-11 streaming). Fires after durability.
+    pub tap: Option<EventTap>,
     /// In-memory event counter used when no database is attached.
     local_seq: u64,
 }
@@ -300,8 +302,15 @@ impl StepRunner {
             max_rounds: crate::verify::MAX_ROUNDS,
             timeout_s: 120,
             output_cap_tokens: 8000,
+            tap: None,
             local_seq: 0,
         }
+    }
+
+    /// Attach a live tap; every durable event is mirrored to it.
+    pub fn with_tap(mut self, tap: EventTap) -> Self {
+        self.tap = Some(tap);
+        self
     }
 
     pub fn with_db(mut self, db: Arc<Db>) -> Self {
@@ -705,7 +714,12 @@ impl StepRunner {
     fn emit(&mut self, kind: EventKind, payload: serde_json::Value) -> String {
         if let Some(db) = &self.db {
             return match db.append_event(&self.session_id, kind, payload) {
-                Ok(e) => format!("{}:{}", self.session_id, e.seq),
+                Ok(e) => {
+                    if let Some(tap) = &self.tap {
+                        tap(&e);
+                    }
+                    format!("{}:{}", self.session_id, e.seq)
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, "事件写入失败（执行继续，事件为审计用途）");
                     format!("{}:local-{}", self.session_id, self.local_seq)
@@ -713,6 +727,10 @@ impl StepRunner {
             };
         }
         self.local_seq += 1;
+        if let Some(tap) = &self.tap {
+            let ev = Event::new(self.local_seq, self.session_id.clone(), kind, payload);
+            tap(&ev);
+        }
         format!("{}:local-{}", self.session_id, self.local_seq)
     }
 }
@@ -912,6 +930,21 @@ mod tests {
         assert_eq!(out.result_hash.len(), 64);
         assert!(out.checkpoint.is_some(), "write step must checkpoint");
         assert!(out.changed.contains(&"a.txt".to_string()));
+    }
+
+    #[tokio::test]
+    async fn tap_observes_step_events_without_a_db() {
+        let d = repo();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let tap = loom_core::event::tap(move |e| sink.lock().unwrap().push(e.kind));
+        let mut r = runner(d.path()).with_tap(tap);
+        let s = step("grep -q changed a.txt");
+        let out = r.run_step(&s, &Scripted::new()).await;
+        assert!(out.status.is_success(), "{:?} {}", out.status, out.summary);
+        let kinds = seen.lock().unwrap().clone();
+        assert!(kinds.contains(&EventKind::StepStart), "kinds={kinds:?}");
+        assert!(kinds.contains(&EventKind::StepEnd), "kinds={kinds:?}");
     }
 
     #[tokio::test]

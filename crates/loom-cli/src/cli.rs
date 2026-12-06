@@ -148,6 +148,15 @@ pub struct RunArgs {
     /// 复用已有会话
     #[arg(long)]
     pub session: Option<String>,
+    /// 流式输出执行事件（JSONL，每行一个对象）；可写 `--stream jsonl`
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        num_args = 0..=1,
+        default_missing_value = "jsonl",
+        value_parser = ["jsonl"]
+    )]
+    pub stream: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -161,6 +170,15 @@ pub struct ResumeArgs {
     pub dry_run: bool,
     #[arg(long)]
     pub allow_non_git: bool,
+    /// 流式输出执行事件（JSONL，每行一个对象）
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        num_args = 0..=1,
+        default_missing_value = "jsonl",
+        value_parser = ["jsonl"]
+    )]
+    pub stream: Option<String>,
 }
 
 #[derive(Debug, Args)]

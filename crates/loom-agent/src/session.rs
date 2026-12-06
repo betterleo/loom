@@ -154,6 +154,8 @@ pub struct Agent {
     /// explicit CLI flag for non-git directories.
     pub require_checkpoint: bool,
     pub command_timeout_s: u64,
+    /// Live event tap mirrored to a CLI stream consumer (FR-10).
+    pub event_tap: Option<loom_core::event::EventTap>,
 }
 
 impl Agent {
@@ -174,7 +176,14 @@ impl Agent {
             approver: None,
             require_checkpoint: true,
             command_timeout_s: 120,
+            event_tap: None,
         }
+    }
+
+    /// Mirror every durable event to `tap` while a plan runs.
+    pub fn with_event_tap(mut self, tap: loom_core::event::EventTap) -> Self {
+        self.event_tap = Some(tap);
+        self
     }
 
     pub fn with_checkpoint_required(mut self, required: bool) -> Self {
@@ -532,6 +541,9 @@ impl Agent {
         if let Some(a) = &self.approver {
             runner = runner.with_approver(a.clone());
         }
+        if let Some(tap) = &self.event_tap {
+            runner = runner.with_tap(tap.clone());
+        }
 
         let est = TokenEstimator::default();
         let (rules_text, _) = self.rules_text(&est);
@@ -541,9 +553,13 @@ impl Agent {
             format!("# 项目规则\n{rules_text}")
         };
 
+        let mut sink = EventSink::new(self.db.clone(), session.clone());
+        if let Some(tap) = &self.event_tap {
+            sink = sink.with_tap(tap.clone());
+        }
         let worker = AgentWorker::new(self.backend.clone(), self.cfg.model.clone())
             .with_context(context)
-            .with_events(EventSink::new(self.db.clone(), session.clone()))
+            .with_events(sink)
             .with_cancel(cancel.clone())
             .with_limits(self.cfg.num_ctx, self.cfg.max_tool_iterations);
 

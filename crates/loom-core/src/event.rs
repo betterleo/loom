@@ -126,6 +126,22 @@ impl Event {
     }
 }
 
+/// A live tap on the event stream.
+///
+/// Every layer that writes an event (runner, worker) calls the tap *after* the
+/// event is durable. The CLI uses this to stream JSONL progress to a frontend
+/// without polling the session file. Taps must be cheap and non-blocking;
+/// stdout printing is fine, blocking I/O is not.
+pub type EventTap = std::sync::Arc<dyn Fn(&Event) + Send + Sync>;
+
+/// Helper: wrap a closure as a tap.
+pub fn tap<F>(f: F) -> EventTap
+where
+    F: Fn(&Event) + Send + Sync + 'static,
+{
+    std::sync::Arc::new(f)
+}
+
 /// Convenience payload builders keep event schemas consistent across layers.
 pub mod payload {
     use super::*;

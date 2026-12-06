@@ -23,6 +23,7 @@ async fn main() {
             match e.kind() {
                 clap::error::ErrorKind::MissingRequiredArgument
                 | clap::error::ErrorKind::InvalidValue
+                | clap::error::ErrorKind::ValueValidation
                 | clap::error::ErrorKind::UnknownArgument => {
                     eprintln!("下一步：补齐缺少的参数（见上方用法），或运行 `loom doctor` 检查环境。");
                 }

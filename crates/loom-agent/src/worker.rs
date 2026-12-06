@@ -26,16 +26,28 @@ use tokio_util::sync::CancellationToken;
 pub struct EventSink {
     pub db: Arc<Db>,
     pub session: SessionId,
+    /// Live tap: mirrors each durable event to an observer (CLI JSONL stream).
+    pub tap: Option<loom_core::event::EventTap>,
 }
 
 impl EventSink {
     pub fn new(db: Arc<Db>, session: SessionId) -> Self {
-        Self { db, session }
+        Self { db, session, tap: None }
+    }
+
+    pub fn with_tap(mut self, tap: loom_core::event::EventTap) -> Self {
+        self.tap = Some(tap);
+        self
     }
 
     fn emit(&self, kind: EventKind, payload: Value) -> Option<u64> {
         match self.db.append_event(&self.session, kind, payload) {
-            Ok(e) => Some(e.seq),
+            Ok(e) => {
+                if let Some(tap) = &self.tap {
+                    tap(&e);
+                }
+                Some(e.seq)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "事件写入失败");
                 None
