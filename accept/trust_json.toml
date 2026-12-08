@@ -1,0 +1,51 @@
+id = "trust_json"
+name = "trust show --json：桌面端信任矩阵契约"
+requirement_ids = ["FR-49"]
+tags = ["trust", "json", "desktop"]
+
+# Desktop 设置页需要渲染六个动作的决策。JSON 里必须是稳定的
+# allow|ask|deny 代码，而不是本地化文案，避免前端解析中文。
+[[steps]]
+kind = "run"
+command = '''
+BIN="$LOOM_REPO/target/debug/loom"
+"$BIN" -y trust set L2 >/dev/null 2>&1
+"$BIN" --json trust show > trust.json 2>/dev/null
+ec=$?
+python3 - "$ec" <<'PY'
+import json, sys
+ec = int(sys.argv[1])
+d = json.load(open("trust.json"))
+assert ec == 0, ec
+assert d["level"] == "L2", d["level"]
+assert d["name"], d["name"]
+actions = d["actions"]
+want = {"read", "write", "exec", "commit", "push", "network"}
+assert set(actions) == want, actions
+assert all(v in ("allow", "ask", "deny") for v in actions.values()), actions
+assert isinstance(d["command_whitelist"], list), d["command_whitelist"]
+remote = d["remote"]
+assert isinstance(remote["enabled"], bool), remote
+assert isinstance(remote["domains"], list), remote
+assert isinstance(remote["branches"], list), remote
+print(f"trust-json-ok level={d['level']} exec={actions['exec']} push={actions['push']}")
+PY
+echo trust-json-done
+'''
+timeout_s = 30
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "trust-json-done"
+
+[[asserts]]
+kind = "contains"
+value = "trust-json-ok level=L2"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["Traceback", "AssertionError", "panic"]

@@ -1,0 +1,121 @@
+id = "sessions_json"
+name = "sessions / cost JSON：桌面端会话与成本契约"
+requirement_ids = ["FR-46", "FR-40"]
+tags = ["sessions", "cost", "json", "desktop"]
+
+# Desktop 的会话页与成本页依赖三个契约：
+#   sessions list --json  每行带 usage_cu
+#   sessions show --json  追加 usage_cu / event_total / 最近 events
+#   cost --session --json by_kind 为对象（与 cost --all 同形）
+# 这里用 mock 后端跑一个只读步骤，确保 usage 真的落库后再断言数值。
+[[steps]]
+kind = "write"
+path = "plan.json"
+content = '''
+{
+  "id": "plan-sessions-json",
+  "task": "sessions json probe",
+  "estimated_cu": 1.0,
+  "created_at": "2026-12-07T00:00:00Z",
+  "confirmed": true,
+  "confirmed_by": "user",
+  "steps": [
+    {
+      "id": "step-1",
+      "goal": "read the readme",
+      "files": ["README.md"],
+      "verify": ["true"],
+      "estimated_cu": 0.5,
+      "idempotent": true,
+      "writes": false
+    }
+  ]
+}
+'''
+
+[[steps]]
+kind = "write"
+path = "README.md"
+content = "hello\n"
+
+[[steps]]
+kind = "write"
+path = "replies.json"
+content = '''
+[
+  {"content":"Let me read it.","finish_reason":"tool_calls","tool_calls":[{"id":"c1","name":"read_file","arguments":{"path":"README.md"}}]},
+  {"content":"Read done.","finish_reason":"stop"}
+]
+'''
+
+[[steps]]
+kind = "run"
+command = '''
+BIN="$LOOM_REPO/target/debug/loom"
+"$LOOM_REPO/target/debug/examples/loom-mock-backend" --port 11572 --replies "$PWD/replies.json" --model mock >/dev/null 2>&1 &
+echo $! > .mock.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:11572/v1/models >/dev/null 2>&1 && break; sleep 0.2; done
+
+"$BIN" --repo "$PWD" --backend mock --backend-url http://127.0.0.1:11572/v1 --model mock --trust L4 -y run --plan plan.json --allow-non-git --json > run.json 2>/dev/null
+run_ec=$?
+
+kill "$(cat .mock.pid)" 2>/dev/null; wait "$(cat .mock.pid)" 2>/dev/null
+
+"$BIN" --repo "$PWD" --json sessions list > list.json 2>/dev/null
+list_ec=$?
+ID=$(python3 -c 'import json;print(json.load(open("list.json"))[0]["id"])')
+"$BIN" --repo "$PWD" --json sessions show "$ID" > show.json 2>/dev/null
+show_ec=$?
+"$BIN" --repo "$PWD" --json cost --session "$ID" > cost.json 2>/dev/null
+cost_ec=$?
+
+python3 - "$run_ec" "$list_ec" "$show_ec" "$cost_ec" <<'PY'
+import json, sys
+run_ec, list_ec, show_ec, cost_ec = map(int, sys.argv[1:5])
+assert run_ec == 0, run_ec
+
+rows = json.load(open("list.json"))
+assert isinstance(rows, list) and rows, rows
+row = rows[0]
+assert "usage_cu" in row, row
+assert row["usage_cu"] > 0, row["usage_cu"]
+assert row["status"] in ("done", "completed"), row["status"]
+
+show = json.load(open("show.json"))
+assert show["id"] == row["id"], (show["id"], row["id"])
+assert show["usage_cu"] == row["usage_cu"], (show["usage_cu"], row["usage_cu"])
+assert show["event_total"] >= 6, show["event_total"]
+assert len(show["events"]) == min(show["event_total"], 20), len(show["events"])
+kinds = [e["kind"] for e in show["events"]]
+for must in ("session.start", "step.start", "tool.call", "tool.result",
+             "cost.update", "verify.run", "step.end", "session.end"):
+    assert must in kinds, (must, kinds)
+seqs = [e["seq"] for e in show["events"]]
+assert seqs == sorted(seqs), seqs
+
+cost = json.load(open("cost.json"))
+assert cost["session"] == row["id"], cost["session"]
+assert cost["total_cu"] > 0, cost["total_cu"]
+assert isinstance(cost["by_kind"], dict), type(cost["by_kind"])
+assert abs(sum(cost["by_kind"].values()) - cost["total_cu"]) < 1e-9, cost
+print(f"sessions-json-ok usage={row['usage_cu']:.2f} events={show['event_total']} kinds={sorted(cost['by_kind'])}")
+PY
+echo sessions-json-done
+'''
+timeout_s = 120
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "sessions-json-done"
+
+[[asserts]]
+kind = "contains"
+value = "sessions-json-ok"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["Traceback", "AssertionError", "panic"]

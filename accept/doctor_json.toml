@@ -1,0 +1,53 @@
+id = "doctor_json"
+name = "doctor --json：桌面端环境契约"
+requirement_ids = ["FR-09"]
+tags = ["doctor", "json", "desktop"]
+
+# Desktop 的概览页直接消费 doctor --json：结构必须稳定，不能靠抓中文文案。
+# 用 --offline 关掉后端探活，让结果只取决于仓库结构，便于在干净环境里判定。
+[[steps]]
+kind = "run"
+command = '''
+git init -q && git config user.email t && git config user.name t
+mkdir -p src && printf 'pub fn doctor_json_marker() {}\n' > src/lib.rs
+printf 'hello\n' > README.md
+git add -A && git commit -qm init
+"$LOOM_REPO/target/debug/loom" index --repo "$PWD" >/dev/null 2>&1
+"$LOOM_REPO/target/debug/loom" doctor --repo "$PWD" --offline --fix --json > doctor.json 2>doctor.err
+ec=$?
+python3 - "$ec" <<'PY'
+import json, sys
+ec = int(sys.argv[1])
+d = json.load(open("doctor.json"))
+assert ec == 0, (ec, d.get("problems"))
+assert d["ok"] is True, d["problems"]
+assert d["git"] is True
+assert d["checks"] == 6, d["checks"]
+assert set(d["dirs"]) == {"config", "index", "sessions", "txn", "accept"}, d["dirs"]
+assert all(v["ok"] for v in d["dirs"].values()), d["dirs"]
+assert d["index"] and d["index"]["files"] >= 1, d["index"]
+assert d["backend"]["kind"] and d["backend"]["model"], d["backend"]
+assert d["pending_transactions"] == 0, d["pending_transactions"]
+assert d["context_ratio_valid"] is True, d["context_ratio"]
+assert d["problems"] == [], d["problems"]
+print(f"doctor-json-ok ec={ec} checks={d['checks']} files={d['index']['files']}")
+PY
+echo doctor-json-done
+'''
+timeout_s = 60
+
+[[asserts]]
+kind = "exit_code"
+value = 0
+
+[[asserts]]
+kind = "contains"
+value = "doctor-json-done"
+
+[[asserts]]
+kind = "contains"
+value = "doctor-json-ok ec=0 checks=6"
+
+[[asserts]]
+kind = "reject_contains"
+value = ["Traceback", "AssertionError", "panic"]
