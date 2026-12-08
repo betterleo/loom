@@ -759,7 +759,20 @@ pub fn sessions_list(ctx: Ctx, all: bool) -> LoomResult<i32> {
     rows.sort_by(|a, b| b.started_at.cmp(&a.started_at));
 
     if ctx.opts.json {
-        println!("{}", serde_json::to_string_pretty(&rows)?);
+        // List rows carry per-session spend so a frontend does not have to run
+        // one `cost` query per row just to render the table.
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let mut value = serde_json::to_value(row)?;
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert(
+                    "usage_cu".into(),
+                    json!(ctx.db.usage_total_cu(&row.id).unwrap_or(0.0)),
+                );
+            }
+            out.push(value);
+        }
+        println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(exit::OK);
     }
     if rows.is_empty() {
@@ -787,7 +800,20 @@ pub fn sessions_show(ctx: Ctx, id: &str, events: usize) -> LoomResult<i32> {
         LoomError::NotFound(format!("会话 {id} 不存在；用 `loom sessions` 查看"))
     })?;
     if ctx.opts.json {
-        println!("{}", serde_json::to_string_pretty(&row)?);
+        let all = ctx.db.load_events(&session)?;
+        let mut shown: Vec<&loom_core::event::Event> =
+            all.iter().rev().take(events).collect();
+        shown.reverse();
+        let mut value = serde_json::to_value(&row)?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert(
+                "usage_cu".into(),
+                json!(ctx.db.usage_total_cu(&session).unwrap_or(0.0)),
+            );
+            obj.insert("event_total".into(), json!(all.len()));
+            obj.insert("events".into(), serde_json::to_value(shown)?);
+        }
+        println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(exit::OK);
     }
     println!("会话 {}", row.id);

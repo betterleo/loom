@@ -506,8 +506,26 @@ impl StepRunner {
                 CostKind::Model,
                 format!("step {} round {}", step.id, round),
                 &turn.usage,
-                event_id,
+                event_id.clone(),
             );
+            // The in-memory ledger serves this run; the usage row makes the
+            // spend visible to `cost` and `sessions` in later invocations.
+            if let Some(db) = &self.db {
+                if let Err(e) = db.insert_usage(
+                    &format!("u-{event_id}"),
+                    &self.session_id,
+                    None,
+                    "model",
+                    turn.usage.prompt_tokens,
+                    turn.usage.completion_tokens,
+                    turn.usage.seconds,
+                    turn.usage.peak_mem_mb,
+                    cu,
+                    &event_id,
+                ) {
+                    tracing::warn!(error = %e, "用量记录失败");
+                }
+            }
             outcome.cu += cu;
             estimated_next = (cu * 1.2).max(0.5);
 

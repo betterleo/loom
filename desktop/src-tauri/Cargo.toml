@@ -1,0 +1,32 @@
+[package]
+name = "loom-desktop"
+version = "0.1.0"
+description = "Loom Desktop — plan, run and audit a local coding agent"
+authors = ["Loom"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "loom_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# The desktop app is its own workspace: the outer cargo workspace only owns
+# `crates/*`, so this crate does not inherit the CLI's feature set or lints.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "macros", "time"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

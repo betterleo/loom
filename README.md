@@ -99,6 +99,40 @@ loom resume <session> -y --stream            # 恢复执行同样支持
 否则输出 `result`（`status=failed`、`exit_code=1`）并以该退出码结束。
 `--stream` 若在会话/计划阶段失败而没有 `result` 行，表示 stdout 流被提前终止（原因见 stderr）。
 
+Desktop 还依赖以下既有/补充的 JSON 面：
+
+```sh
+loom doctor --json              # 仓库/git/目录/事务/后端/索引/上下文比例/问题
+loom trust show --json          # 级别、六个动作的 allow|ask|deny、白名单、远端策略
+loom sessions list --json       # 会话行
+loom sessions show <id> --json  # 会话行 + usage_cu + event_total + 最近 N 条 events
+loom cost --all --json          # 跨会话汇总
+loom cost --session <id> --json # 单会话预算与按类别分解
+```
+
+所有命令的退出码语义不变：`doctor` 发现问题仍返回 1，stdout 依旧是完整 JSON。
+
+## Desktop（Tauri 2 + React）
+
+`desktop/` 是一个薄壳：不实现第二套策略，也不展示演示数据。每个数字都来自上面的
+机器可读契约，通过 `run_loom` 与 `start_run` 两个 Tauri 命令调用本地 `loom` 二进制。
+
+```sh
+cd desktop
+npm install
+npm run tauri dev      # 开发（Vite + 原生窗口）
+npm run tauri build    # 打包 .app
+```
+
+- 二进制解析顺序：设置里的显式路径 → 仓库 `target/release/loom` → `target/debug/loom` → `PATH`；
+  找不到时直接报错并给出查找范围，不会悄悄退回一个不可用的命令。
+- 执行页使用 `run --stream jsonl` / `resume --stream jsonl`；stdout 行经 Tauri 事件原样转发，
+  前端按 `session`/`plan`/`event`/`result` 分派，stderr 单独保留、不参与解析。
+- 启动时 stdin 关闭，并带 `-y`：点击「开始执行」即视为确认。中断按钮发送 SIGINT，
+  让 CLI 自行取消、回滚并输出 `result`。
+- 页面：概览（doctor）、执行监控、会话轨迹（列表/详情/续跑/重命名/删除）、成本账本、设置。
+- 浏览器直接打开 Vite 不会工作（没有 Tauri 桥）；界面会明确提示。
+
 ## 验收
 
 声明式用例（TOML）+ 干净环境自验收 + 签名报告 + 需求追溯闸门：

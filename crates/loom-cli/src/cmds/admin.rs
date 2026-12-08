@@ -22,17 +22,44 @@ pub fn trust(ctx: Ctx, args: TrustArgs) -> LoomResult<i32> {
 
 fn trust_show(ctx: &Ctx) -> LoomResult<i32> {
     let level = ctx.trust.level;
+    let actions = [
+        (ActionKind::Read, "read", "读取"),
+        (ActionKind::Write, "write", "写文件"),
+        (ActionKind::Exec, "exec", "执行命令"),
+        (ActionKind::Commit, "commit", "本地提交"),
+        (ActionKind::Push, "push", "推送远端"),
+        (ActionKind::Network, "network", "访问网络"),
+    ];
+
+    if ctx.opts.json {
+        let mut decisions = serde_json::Map::new();
+        for (action, key, _) in actions {
+            let decision = ctx.trust.decide(action, &ActionContext::default());
+            decisions.insert(key.into(), decision_code(&decision).into());
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "level": level.to_string(),
+                "name": level.name(),
+                "actions": decisions,
+                "command_whitelist": ctx.trust.command_whitelist,
+                "remote": {
+                    "enabled": ctx.trust.remote.enabled,
+                    "domains": ctx.trust.remote.domains,
+                    "repos": ctx.trust.remote.repos,
+                    "branches": ctx.trust.remote.branches,
+                    "allow_protected_branch": ctx.trust.remote.allow_protected_branch,
+                },
+            }))?
+        );
+        return Ok(exit::OK);
+    }
+
     println!("信任级别 {}（{}）", level, level.name());
     println!();
     println!("允许的动作：");
-    for (action, label) in [
-        (ActionKind::Read, "读取"),
-        (ActionKind::Write, "写文件"),
-        (ActionKind::Exec, "执行命令"),
-        (ActionKind::Commit, "本地提交"),
-        (ActionKind::Push, "推送远端"),
-        (ActionKind::Network, "访问网络"),
-    ] {
+    for (action, _, label) in actions {
         let decision = ctx.trust.decide(action, &ActionContext::default());
         println!("  {label:<8} {}", decision_text(&decision));
     }
@@ -59,6 +86,15 @@ fn decision_text(d: &loom_core::trust::Decision) -> String {
         Allow => "允许".into(),
         Ask => "需确认".into(),
         Deny => "拒绝".into(),
+    }
+}
+
+fn decision_code(d: &loom_core::trust::Decision) -> &'static str {
+    use loom_core::trust::Decision::*;
+    match d {
+        Allow => "allow",
+        Ask => "ask",
+        Deny => "deny",
     }
 }
 
@@ -172,7 +208,9 @@ pub fn cost(ctx: Ctx, args: CostArgs) -> LoomResult<i32> {
         LoomError::NotFound(format!("会话 {session} 不存在"))
     })?;
     let total = ctx.db.usage_total_cu(&session)?;
-    let by_kind = ctx.db.usage_by_kind(&session)?;
+    // Keep the shape identical to `cost --all`: an object keyed by kind.
+    let by_kind: std::collections::BTreeMap<String, f64> =
+        ctx.db.usage_by_kind(&session)?.into_iter().collect();
 
     if ctx.opts.json {
         println!(
@@ -207,34 +245,93 @@ pub fn cost(ctx: Ctx, args: CostArgs) -> LoomResult<i32> {
 
 // ---------------------------------------------------------------- doctor
 
+#[derive(serde::Serialize)]
+struct DirCheck {
+    path: String,
+    ok: bool,
+}
+
+#[derive(serde::Serialize, Default)]
+struct BackendCheck {
+    kind: String,
+    url: String,
+    model: String,
+    concurrency: usize,
+    offline: bool,
+    reachable: Option<bool>,
+    model_found: Option<bool>,
+    model_count: usize,
+    error: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct IndexCheck {
+    files: usize,
+    symbols: usize,
+    refs: usize,
+    bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+struct DoctorReport {
+    repo: String,
+    git: bool,
+    dirs: std::collections::BTreeMap<String, DirCheck>,
+    pending_transactions: usize,
+    transactions_rolled_back: usize,
+    backend: BackendCheck,
+    index: Option<IndexCheck>,
+    context_ratio: f64,
+    context_ratio_valid: bool,
+    checks: usize,
+    problems: Vec<String>,
+    ok: bool,
+}
+
 pub async fn doctor(ctx: Ctx, args: DoctorArgs) -> LoomResult<i32> {
+    let json = ctx.opts.json;
     let mut problems: Vec<String> = Vec::new();
     let mut checks = 0usize;
+    let mut dirs: std::collections::BTreeMap<String, DirCheck> = Default::default();
+    let mut backend = BackendCheck::default();
+    let mut index = None;
+    let mut rolled_back = 0usize;
 
     checks += 1;
-    println!("仓库      {}", ctx.repo.display());
-    if ctx.repo.join(".git").exists() {
-        println!("          git 仓库，写步骤可创建检查点");
-    } else {
-        println!("          不是 git 仓库：写步骤会被拒绝（或需 --allow-non-git）");
+    let git = ctx.repo.join(".git").exists();
+    if !json {
+        println!("仓库      {}", ctx.repo.display());
+        if git {
+            println!("          git 仓库，写步骤可创建检查点");
+        } else {
+            println!("          不是 git 仓库：写步骤会被拒绝（或需 --allow-non-git）");
+        }
+    }
+    if !git {
         problems.push("仓库未初始化 git，无法保证可撤销".into());
     }
 
     checks += 1;
-    let dirs = [
-        ("配置", ctx.layout.root.clone()),
-        ("索引", ctx.layout.index_dir()),
-        ("会话", ctx.layout.sessions_dir()),
-        ("事务", ctx.layout.txn_root()),
-        ("验收", ctx.layout.accept_dir()),
+    let dir_checks = [
+        ("config", "配置", ctx.layout.root.clone()),
+        ("index", "索引", ctx.layout.index_dir()),
+        ("sessions", "会话", ctx.layout.sessions_dir()),
+        ("txn", "事务", ctx.layout.txn_root()),
+        ("accept", "验收", ctx.layout.accept_dir()),
     ];
-    for (label, dir) in dirs {
+    for (key, label, dir) in dir_checks {
         let ok = if args.fix {
             std::fs::create_dir_all(&dir).is_ok()
         } else {
             dir.is_dir()
         };
-        println!("{label:<9}  {} {}", if ok { "✓" } else { "✗" }, dir.display());
+        dirs.insert(
+            key.into(),
+            DirCheck { path: dir.display().to_string(), ok },
+        );
+        if !json {
+            println!("{label:<9}  {} {}", if ok { "✓" } else { "✗" }, dir.display());
+        }
         if !ok {
             problems.push(format!("{label}目录缺失：{}", dir.display()));
         }
@@ -246,27 +343,43 @@ pub async fn doctor(ctx: Ctx, args: DoctorArgs) -> LoomResult<i32> {
         .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).count())
         .unwrap_or(0);
     if pending == 0 {
-        println!("事务      没有未完成事务");
+        if !json {
+            println!("事务      没有未完成事务");
+        }
     } else if args.fix {
         let rolled = loom_exec::Transaction::recover_all(&ctx.repo)?;
-        println!("事务      回滚 {} 个未提交事务", rolled.len());
+        rolled_back = rolled.len();
+        if !json {
+            println!("事务      回滚 {} 个未提交事务", rolled.len());
+        }
     } else {
-        println!("事务      {pending} 个未完成事务（--fix 可回滚）");
+        if !json {
+            println!("事务      {pending} 个未完成事务（--fix 可回滚）");
+        }
         problems.push(format!("{pending} 个未提交事务待处理"));
     }
 
     checks += 1;
     let kind = BackendKind::parse(&ctx.settings.backend);
     let backend_name = kind.map(|k| k.as_str()).unwrap_or(&ctx.settings.backend);
-    println!(
-        "后端      {} {}（模型 {}，并发 {}）",
-        backend_name,
-        ctx.backend.base_url(),
-        ctx.settings.model,
-        ctx.backend.concurrency()
-    );
+    backend.kind = backend_name.to_string();
+    backend.url = ctx.backend.base_url().to_string();
+    backend.model = ctx.settings.model.clone();
+    backend.concurrency = ctx.backend.concurrency();
+    backend.offline = args.offline;
+    if !json {
+        println!(
+            "后端      {} {}（模型 {}，并发 {}）",
+            backend_name,
+            ctx.backend.base_url(),
+            ctx.settings.model,
+            ctx.backend.concurrency()
+        );
+    }
     if args.offline {
-        println!("          跳过连通性检查（--offline）");
+        if !json {
+            println!("          跳过连通性检查（--offline）");
+        }
     } else {
         match ctx.backend.list_models().await {
             Ok(models) => {
@@ -274,19 +387,31 @@ pub async fn doctor(ctx: Ctx, args: DoctorArgs) -> LoomResult<i32> {
                     m.name == ctx.settings.model
                         || m.name.strip_prefix(":") == Some(&ctx.settings.model)
                 });
-                if found {
-                    println!("          可达，模型已就绪（共 {} 个）", models.len());
-                } else {
-                    println!(
-                        "          可达，但未找到 {}（共 {} 个模型）",
-                        ctx.settings.model,
-                        models.len()
-                    );
+                backend.reachable = Some(true);
+                backend.model_found = Some(found);
+                backend.model_count = models.len();
+                if !json {
+                    if found {
+                        println!("          可达，模型已就绪（共 {} 个）", models.len());
+                    } else {
+                        println!(
+                            "          可达，但未找到 {}（共 {} 个模型）",
+                            ctx.settings.model,
+                            models.len()
+                        );
+                    }
+                }
+                if !found {
                     problems.push(format!("后端没有模型 {}", ctx.settings.model));
                 }
             }
             Err(e) => {
-                println!("          不可达：{e}");
+                backend.reachable = Some(false);
+                backend.model_found = Some(false);
+                backend.error = Some(e.to_string());
+                if !json {
+                    println!("          不可达：{e}");
+                }
                 problems.push(format!("后端不可达：{e}"));
             }
         }
@@ -294,30 +419,70 @@ pub async fn doctor(ctx: Ctx, args: DoctorArgs) -> LoomResult<i32> {
 
     checks += 1;
     match ctx.open_index().and_then(|s| s.stats()) {
-        Ok(stats) if stats.files > 0 => println!(
-            "索引      {} 文件 / {} 符号 / {} 引用",
-            stats.files, stats.symbols, stats.refs
-        ),
+        Ok(stats) if stats.files > 0 => {
+            if !json {
+                println!(
+                    "索引      {} 文件 / {} 符号 / {} 引用",
+                    stats.files, stats.symbols, stats.refs
+                );
+            }
+            index = Some(IndexCheck {
+                files: stats.files,
+                symbols: stats.symbols,
+                refs: stats.refs,
+                bytes: stats.bytes,
+            });
+        }
         Ok(_) => {
-            println!("索引      空（运行 `loom index`）");
+            if !json {
+                println!("索引      空（运行 `loom index`）");
+            }
             problems.push("索引未建立".into());
         }
         Err(e) => {
-            println!("索引      读取失败：{e}");
+            if !json {
+                println!("索引      读取失败：{e}");
+            }
             problems.push(format!("索引不可用：{e}"));
         }
     }
 
     checks += 1;
-    if ctx.settings.ratios.valid() {
-        println!("上下文    比例合计 {:.0}%", ctx.settings.ratios.sum() * 100.0);
-    } else {
-        println!("上下文    比例合计 {:.0}%，应为 100%", ctx.settings.ratios.sum() * 100.0);
+    let ratio = ctx.settings.ratios.sum();
+    let ratio_valid = ctx.settings.ratios.valid();
+    if !json {
+        if ratio_valid {
+            println!("上下文    比例合计 {:.0}%", ratio * 100.0);
+        } else {
+            println!("上下文    比例合计 {:.0}%，应为 100%", ratio * 100.0);
+        }
+    }
+    if !ratio_valid {
         problems.push("上下文比例合计不是 100%".into());
     }
 
+    let ok = problems.is_empty();
+    if json {
+        let report = DoctorReport {
+            repo: ctx.repo.display().to_string(),
+            git,
+            dirs,
+            pending_transactions: pending,
+            transactions_rolled_back: rolled_back,
+            backend,
+            index,
+            context_ratio: ratio,
+            context_ratio_valid: ratio_valid,
+            checks,
+            problems,
+            ok,
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(if ok { exit::OK } else { exit::FAIL });
+    }
+
     println!();
-    if problems.is_empty() {
+    if ok {
         println!("{checks} 项检查全部通过");
         return Ok(exit::OK);
     }
